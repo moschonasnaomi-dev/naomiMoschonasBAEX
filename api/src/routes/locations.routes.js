@@ -3,6 +3,8 @@ import { getDb } from '../db/database.js';
 import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js';
 import {
   parsePositiveInt,
+  parseRequiredString,
+  parseOptionalString,
   handleSqliteError,
   computeEffectiveBadgeStatus,
 } from '../utils/badge.helpers.js';
@@ -75,14 +77,12 @@ datacentersRouter.post(
   authorizeRoles(ROLES.SUPERADMIN),
   (req, res, next) => {
     try {
-      const { name, code, city, country, address } = req.body ?? {};
-      if (
-        !name?.trim() ||
-        !code?.trim() ||
-        !city?.trim() ||
-        !country?.trim() ||
-        !address?.trim()
-      ) {
+      const name = parseRequiredString(req.body?.name);
+      const code = parseRequiredString(req.body?.code)?.toUpperCase() ?? null;
+      const city = parseRequiredString(req.body?.city);
+      const country = parseRequiredString(req.body?.country);
+      const address = parseRequiredString(req.body?.address);
+      if (!name || !code || !city || !country || !address) {
         return res.status(400).json({
           error: 'Velden name, code, city, country en address zijn verplicht.',
         });
@@ -94,13 +94,7 @@ datacentersRouter.post(
           INSERT INTO datacenters (name, code, city, country, address)
           VALUES (?, ?, ?, ?, ?)
         `)
-        .run(
-          name.trim(),
-          code.trim().toUpperCase(),
-          city.trim(),
-          country.trim(),
-          address.trim()
-        );
+        .run(name, code, city, country, address);
 
       const created = db
         .prepare('SELECT * FROM datacenters WHERE id = ?')
@@ -130,16 +124,18 @@ datacentersRouter.put(
         return res.status(404).json({ error: 'Datacenter niet gevonden.' });
       }
 
-      const name = req.body?.name !== undefined ? String(req.body.name).trim() : existing.name;
+      const name =
+        req.body?.name !== undefined ? parseRequiredString(req.body.name) : existing.name;
       const code =
         req.body?.code !== undefined
-          ? String(req.body.code).trim().toUpperCase()
+          ? (parseRequiredString(req.body.code)?.toUpperCase() ?? null)
           : existing.code;
-      const city = req.body?.city !== undefined ? String(req.body.city).trim() : existing.city;
+      const city =
+        req.body?.city !== undefined ? parseRequiredString(req.body.city) : existing.city;
       const country =
-        req.body?.country !== undefined ? String(req.body.country).trim() : existing.country;
+        req.body?.country !== undefined ? parseRequiredString(req.body.country) : existing.country;
       const address =
-        req.body?.address !== undefined ? String(req.body.address).trim() : existing.address;
+        req.body?.address !== undefined ? parseRequiredString(req.body.address) : existing.address;
 
       if (!name || !code || !city || !country || !address) {
         return res.status(400).json({
@@ -276,13 +272,19 @@ hallsRouter.post(
   authorizeRoles(ROLES.SUPERADMIN),
   (req, res, next) => {
     try {
-      const { datacenter_id, name, code, floor } = req.body ?? {};
+      const { datacenter_id, floor } = req.body ?? {};
       const dcId = parsePositiveInt(datacenter_id);
+      const name = parseRequiredString(req.body?.name);
+      const code = parseRequiredString(req.body?.code)?.toUpperCase() ?? null;
+      const parsedFloor = parseOptionalString(floor);
 
-      if (!dcId || !name?.trim() || !code?.trim()) {
+      if (!dcId || !name || !code) {
         return res.status(400).json({
           error: 'Velden datacenter_id, name en code zijn verplicht.',
         });
+      }
+      if (!parsedFloor.valid) {
+        return res.status(400).json({ error: 'Veld floor moet een geldige tekst zijn.' });
       }
 
       const db = getDb();
@@ -296,7 +298,7 @@ hallsRouter.post(
           INSERT INTO halls (datacenter_id, name, code, floor)
           VALUES (?, ?, ?, ?)
         `)
-        .run(dcId, name.trim(), code.trim().toUpperCase(), floor ? String(floor).trim() : null);
+        .run(dcId, name, code, parsedFloor.value);
 
       const created = db
         .prepare(`
@@ -335,17 +337,20 @@ hallsRouter.put(
         req.body?.datacenter_id !== undefined
           ? parsePositiveInt(req.body.datacenter_id)
           : existing.datacenter_id;
-      const name = req.body?.name !== undefined ? String(req.body.name).trim() : existing.name;
+      const name =
+        req.body?.name !== undefined ? parseRequiredString(req.body.name) : existing.name;
       const code =
         req.body?.code !== undefined
-          ? String(req.body.code).trim().toUpperCase()
+          ? (parseRequiredString(req.body.code)?.toUpperCase() ?? null)
           : existing.code;
-      const floor =
-        req.body?.floor !== undefined
-          ? req.body.floor
-            ? String(req.body.floor).trim()
-            : null
-          : existing.floor;
+      let floor = existing.floor;
+      if (req.body?.floor !== undefined) {
+        const parsedFloor = parseOptionalString(req.body.floor);
+        if (!parsedFloor.valid) {
+          return res.status(400).json({ error: 'Veld floor moet een geldige tekst zijn.' });
+        }
+        floor = parsedFloor.value;
+      }
 
       if (!dcId || !name || !code) {
         return res.status(400).json({
@@ -588,13 +593,19 @@ serverRoomsRouter.post(
   authorizeRoles(ROLES.SUPERADMIN),
   (req, res, next) => {
     try {
-      const { hall_id, company_id, name, code, description } = req.body ?? {};
+      const { hall_id, company_id, description } = req.body ?? {};
       const hallId = parsePositiveInt(hall_id);
+      const name = parseRequiredString(req.body?.name);
+      const code = parseRequiredString(req.body?.code)?.toUpperCase() ?? null;
+      const parsedDescription = parseOptionalString(description);
 
-      if (!hallId || !name?.trim() || !code?.trim()) {
+      if (!hallId || !name || !code) {
         return res.status(400).json({
           error: 'Velden hall_id, name en code zijn verplicht.',
         });
+      }
+      if (!parsedDescription.valid) {
+        return res.status(400).json({ error: 'Veld description moet een geldige tekst zijn.' });
       }
 
       const db = getDb();
@@ -622,13 +633,7 @@ serverRoomsRouter.post(
           INSERT INTO server_rooms (hall_id, company_id, name, code, description)
           VALUES (?, ?, ?, ?, ?)
         `)
-        .run(
-          hallId,
-          resolvedCompanyId,
-          name.trim(),
-          code.trim().toUpperCase(),
-          description ? String(description).trim() : null
-        );
+        .run(hallId, resolvedCompanyId, name, code, parsedDescription.value);
 
       const created = db
         .prepare(`${SERVER_ROOM_SELECT} WHERE sr.id = ?`)
@@ -660,17 +665,20 @@ serverRoomsRouter.put(
 
       const hallId =
         req.body?.hall_id !== undefined ? parsePositiveInt(req.body.hall_id) : existing.hall_id;
-      const name = req.body?.name !== undefined ? String(req.body.name).trim() : existing.name;
+      const name =
+        req.body?.name !== undefined ? parseRequiredString(req.body.name) : existing.name;
       const code =
         req.body?.code !== undefined
-          ? String(req.body.code).trim().toUpperCase()
+          ? (parseRequiredString(req.body.code)?.toUpperCase() ?? null)
           : existing.code;
-      const description =
-        req.body?.description !== undefined
-          ? req.body.description
-            ? String(req.body.description).trim()
-            : null
-          : existing.description;
+      let description = existing.description;
+      if (req.body?.description !== undefined) {
+        const parsedDescription = parseOptionalString(req.body.description);
+        if (!parsedDescription.valid) {
+          return res.status(400).json({ error: 'Veld description moet een geldige tekst zijn.' });
+        }
+        description = parsedDescription.value;
+      }
 
       let companyId = existing.company_id;
       if (req.body?.company_id !== undefined) {
