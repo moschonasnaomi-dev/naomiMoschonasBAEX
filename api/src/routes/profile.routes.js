@@ -1,7 +1,7 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import { getDb } from '../db/database.js';
-import { authenticateToken, ROLES } from '../middleware/auth.js';
+import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js';
 import { getBadgeOwnerById, handleSqliteError } from '../utils/badge.helpers.js';
 
 const router = express.Router();
@@ -41,7 +41,11 @@ router.get('/', authenticateToken, (req, res, next) => {
 
 // PUT /api/profile
 // Badgeowners (en overige ingelogde gebruikers) mogen uitsluitend hun eigen persoonlijke gegevens aanpassen
-router.put('/', authenticateToken, async (req, res, next) => {
+router.put(
+  '/',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN, ROLES.CLIENT, ROLES.BADGEOWNER),
+  async (req, res, next) => {
   try {
     const body = req.body ?? {};
 
@@ -51,7 +55,8 @@ router.put('/', authenticateToken, async (req, res, next) => {
     if (attemptedForbidden.length > 0) {
       return res.status(403).json({
         error: `Niet toegestaan om deze velden zelf te wijzigen: ${attemptedForbidden.join(', ')}.`,
-      });
+        }
+      );
     }
 
     const db = getDb();
