@@ -487,38 +487,6 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
       gap: 0.55rem;
     }
 
-    .status-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 999px;
-      flex-shrink: 0;
-    }
-
-    .dot-ok {
-      background: var(--success);
-      box-shadow: 0 0 0 4px rgba(14, 124, 123, 0.16);
-    }
-
-    .dot-warn {
-      background: var(--warning);
-      box-shadow: 0 0 0 4px rgba(180, 83, 9, 0.18);
-    }
-
-    .dot-danger {
-      background: var(--hot-rose);
-      box-shadow: 0 0 0 4px rgba(198, 15, 123, 0.22);
-      animation: pulseAlert 1.8s infinite;
-    }
-
-    @keyframes pulseAlert {
-      0%, 100% {
-        box-shadow: 0 0 0 3px rgba(198, 15, 123, 0.28);
-      }
-      50% {
-        box-shadow: 0 0 0 8px rgba(198, 15, 123, 0.05);
-      }
-    }
-
     .alert-list {
       display: flex;
       flex-direction: column;
@@ -537,15 +505,8 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
       background: var(--surface-subtle);
     }
 
-    .alert-row {
-      border-color: rgba(198, 15, 123, 0.28);
-      background: rgba(250, 212, 216, 0.24);
-    }
-
-    .expiring-row {
-      border-color: rgba(180, 83, 9, 0.28);
-      background: rgba(254, 244, 230, 0.65);
-    }
+    .alert-row { border-color: var(--alert-row-border); background: var(--alert-row-bg); }
+    .expiring-row { border-color: var(--expiring-row-border); background: var(--expiring-row-bg); }
 
     .alert-row-top {
       display: flex;
@@ -568,7 +529,6 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
       flex-shrink: 0;
     }
 
-    /* Bar Chart */
     .chart-legend {
       display: flex;
       gap: 0.9rem;
@@ -668,7 +628,6 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
       color: var(--text-muted);
     }
 
-    /* Donut Chart */
     .donut-layout {
       display: flex;
       flex-direction: column;
@@ -709,14 +668,14 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
     .donut-pct {
       font-size: 20px;
       font-weight: 800;
-      fill: var(--space-indigo);
+      fill: var(--text-strong);
     }
 
     .donut-sub {
       font-size: 9px;
       font-weight: 700;
       letter-spacing: 0.08em;
-      fill: var(--lavender-grey);
+      fill: var(--text-muted);
     }
 
     .donut-stats {
@@ -740,7 +699,6 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
       margin-left: auto;
     }
 
-    /* Progress bars */
     .reason-bars,
     .dc-occ-list {
       display: flex;
@@ -763,7 +721,7 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
     }
 
     .reason-text {
-      color: var(--space-indigo);
+      color: var(--text-strong);
       font-weight: 500;
     }
 

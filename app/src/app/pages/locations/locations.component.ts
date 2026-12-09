@@ -747,7 +747,7 @@ interface FloorplanDatacenterGroup {
       align-items: center;
       gap: 0.45rem;
       font-weight: 600;
-      color: var(--space-indigo);
+      color: var(--text-strong);
     }
 
     .cage-dot {
@@ -791,7 +791,7 @@ interface FloorplanDatacenterGroup {
       font-size: 1.18rem;
       font-weight: 800;
       margin: 0;
-      color: var(--space-indigo);
+      color: var(--text-strong);
     }
 
     .dc-code-pill {
@@ -816,7 +816,7 @@ interface FloorplanDatacenterGroup {
     }
 
     .dc-occ-badge strong {
-      color: var(--space-indigo);
+      color: var(--text-strong);
     }
 
     .mini-progress {
@@ -864,8 +864,8 @@ interface FloorplanDatacenterGroup {
     .hall-code {
       padding: 0.16rem 0.5rem;
       border-radius: 6px;
-      background: rgba(46, 41, 78, 0.1);
-      color: var(--space-indigo);
+      background: var(--badge-info-bg);
+      color: var(--badge-info-text);
       font-weight: 700;
       font-size: 0.78rem;
     }
@@ -881,8 +881,9 @@ interface FloorplanDatacenterGroup {
       font-family: inherit;
       padding: 0.95rem 1rem;
       border-radius: 11px;
-      background: #ffffff;
+      background: var(--cage-bg);
       border: 1px solid var(--border);
+      color: var(--text);
       cursor: pointer;
       display: flex;
       flex-direction: column;
@@ -905,7 +906,7 @@ interface FloorplanDatacenterGroup {
 
     .cage-free {
       border: 1.5px dashed var(--border-strong);
-      background: rgba(255, 255, 255, 0.72);
+      background: var(--cage-free-bg);
     }
 
     .cage-tile-top {
@@ -917,14 +918,14 @@ interface FloorplanDatacenterGroup {
 
     .cage-code {
       font-weight: 800;
-      color: var(--space-indigo);
+      color: var(--text-strong);
       font-size: 0.86rem;
     }
 
     .cage-name {
       font-weight: 700;
       font-size: 0.95rem;
-      color: var(--space-indigo);
+      color: var(--text-strong);
     }
 
     .cage-desc {
@@ -944,7 +945,7 @@ interface FloorplanDatacenterGroup {
 
     .badge-counter {
       font-size: 0.8rem;
-      color: var(--space-indigo);
+      color: var(--text-strong);
       white-space: nowrap;
     }
 
