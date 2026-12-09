@@ -47,6 +47,7 @@ export class AuditComponent implements OnInit {
   readonly exporting = signal(false);
   readonly errorMessage = signal<string | null>(null);
 
+  // Afgeleide paginatie- en filterstatus via Angular computed() signals
   readonly hasActiveFilters = computed(() =>
     Boolean(
       this.filterSearch().trim() ||
@@ -75,6 +76,7 @@ export class AuditComponent implements OnInit {
     await this.loadLogs();
   }
 
+  /** Stelt het query-object samen voor zowel `GET /api/audit-logs` als `/api/audit-logs/export`. */
   private buildFilters(): AuditLogFilters {
     return {
       limit: this.pageSize(),
@@ -88,6 +90,7 @@ export class AuditComponent implements OnInit {
     };
   }
 
+  /** Haalt de huidige gefilterde pagina van het auditlogboek op bij de backend. */
   async loadLogs(): Promise<void> {
     this.loading.set(true);
     this.errorMessage.set(null);
@@ -105,6 +108,7 @@ export class AuditComponent implements OnInit {
     }
   }
 
+  /** Past gewijzigde filters toe en springt altijd terug naar pagina 1 zodat geen lege pagina ontstaat. */
   async applyFilters(): Promise<void> {
     this.currentPage.set(1);
     await this.loadLogs();
@@ -134,6 +138,7 @@ export class AuditComponent implements OnInit {
     await this.loadLogs();
   }
 
+  /** Vraagt de gefilterde CSV compliance-export op (zonder paginatie) en start de browser-download. */
   async exportCsv(): Promise<void> {
     this.exporting.set(true);
     this.errorMessage.set(null);
@@ -151,6 +156,7 @@ export class AuditComponent implements OnInit {
     }
   }
 
+  /** Vertaalt technische backend-actiecodes (zoals `REVOKE_BADGE`) naar leesbare Nederlandse labels. */
   actionLabel(action: AuditAction): string {
     const labels: Record<AuditAction, string> = {
       CREATE: 'Aangemaakt',
@@ -164,12 +170,14 @@ export class AuditComponent implements OnInit {
     return labels[action] ?? action;
   }
 
+  /** Kiest een semantische kleurklasse: rood voor destructieve acties, groen voor aanmaken/verlengen. */
   actionBadgeClass(action: AuditAction): string {
     if (action === 'REVOKE_BADGE' || action === 'DELETE') return 'badge badge-denied';
     if (action === 'CREATE' || action === 'EXTEND_BADGE') return 'badge badge-granted';
     return 'badge badge-info';
   }
 
+  /** Vertaalt technische entiteitstypes (zoals `SERVER_ROOM`) naar leesbare kolomlabels. */
   entityLabel(entityType: AuditEntityType): string {
     const labels: Record<AuditEntityType, string> = {
       BADGEOWNER: 'Badgeowner',

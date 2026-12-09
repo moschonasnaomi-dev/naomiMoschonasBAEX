@@ -1,3 +1,11 @@
+/**
+ * Unit-tests voor `AuditComponent` (Vitest + Angular TestBed).
+ *
+ * Mockt `DatacenterApiService` zodat de component volledig los van de backend wordt getest op:
+ * - Initialisatie & paginatieberekening (`totalPages`, `pageStart`, `pageEnd`)
+ * - Server-side filteraanroepen en automatisch terugkeren naar pagina 1 bij filterwijziging/reset
+ * - Mapping van audit-acties en entiteiten naar Nederlandse labels en badge-kleuren
+ */
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuditLog } from '../../core/models';
