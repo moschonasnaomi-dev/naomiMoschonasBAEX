@@ -6,11 +6,12 @@
 
 /**
  * Escapet een celwaarde volgens RFC-4180 én voorkomt Excel Formula Injection (CWE-1236)
- * door waarden die starten met `=`, `+`, `-`, `@`, tab of CR te prefixen met een apostrof.
+ * door waarden die starten met `=`, `+`, `-`, `@` (al dan niet met voorloopspaties), tab of CR
+ * te prefixen met een apostrof.
  */
 export function escapeCsvCell(value: unknown): string {
   const raw = value === null || value === undefined ? '' : String(value);
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const safe = /^[\t\r\n ]*[=+\-@]|^[\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }

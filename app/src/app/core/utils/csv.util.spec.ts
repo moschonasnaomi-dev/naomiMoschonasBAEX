@@ -13,6 +13,7 @@ describe('csv.util', () => {
 
   it('neutraliseert CSV formula-injection karakters (=, +, -, @)', () => {
     expect(escapeCsvCell('=CMD|calc')).toBe("'=CMD|calc");
+    expect(escapeCsvCell(' =CMD|calc')).toBe("' =CMD|calc");
     expect(escapeCsvCell('+31 6 1234')).toBe("'+31 6 1234");
     expect(escapeCsvCell('-100')).toBe("'-100");
     expect(escapeCsvCell('@SUM(A1:A2)')).toBe("'@SUM(A1:A2)");
