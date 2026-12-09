@@ -116,13 +116,36 @@ test('SUPERADMIN heeft volledige toegang tot locaties, companies en gebruikers',
 });
 
 test('NOC_ADMIN kan clients & badgeowners beheren maar geen locaties of interne admins', async () => {
-  // Geblokkeerd op datacenter aanmaken
+  // Geblokkeerd op locaties lezen of beheren
+  const dcListAttempt = await api('/api/datacenters', { token: tokens.noc });
+  assert.equal(dcListAttempt.status, 403);
+
+  const dcDetailAttempt = await api('/api/datacenters/1', { token: tokens.noc });
+  assert.equal(dcDetailAttempt.status, 403);
+
+  const hallListAttempt = await api('/api/halls', { token: tokens.noc });
+  assert.equal(hallListAttempt.status, 403);
+
+  const hallDetailAttempt = await api('/api/halls/1', { token: tokens.noc });
+  assert.equal(hallDetailAttempt.status, 403);
+
   const dcAttempt = await api('/api/datacenters', {
     method: 'POST',
     token: tokens.noc,
     body: { name: 'X', code: 'X', city: 'X', country: 'X', address: 'X' },
   });
   assert.equal(dcAttempt.status, 403);
+
+  // Geblokkeerd op scannermeldingen en scannerverificatie met een gebruikers-token
+  const scannerLogsAttempt = await api('/api/scanners/logs', { token: tokens.noc });
+  assert.equal(scannerLogsAttempt.status, 403);
+
+  const scannerVerifyAttempt = await api('/api/scanners/verify', {
+    method: 'POST',
+    token: tokens.noc,
+    body: { badge_code: 'BDG-CC-1001', server_room_code: 'AMS1-HA-SR01' },
+  });
+  assert.equal(scannerVerifyAttempt.status, 403);
 
   // Geblokkeerd op aanmaken SUPERADMIN of SECURITY
   const adminAttempt = await api('/api/users', {
