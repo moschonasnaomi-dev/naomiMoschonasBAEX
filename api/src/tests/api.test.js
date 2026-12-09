@@ -542,3 +542,72 @@ test('Dashboard analytics en plattegrond-endpoints leveren juiste data en tenant
   });
   assert.equal(crossBadges.status, 403);
 });
+
+test('Backend valideert e-mailformaat en wijst null/niet-tekst voor verplichte velden af', async () => {
+  // Ongeldig e-mailformaat bij company, gebruiker, badgeowner en profiel -> 400
+  const invalidCompanyEmail = await api('/api/companies', {
+    method: 'POST',
+    token: tokens.superadmin,
+    body: { name: 'BadMail BV', contact_email: 'geen-geldig-emailadres' },
+  });
+  assert.equal(invalidCompanyEmail.status, 400);
+
+  const invalidUserEmail = await api('/api/users', {
+    method: 'POST',
+    token: tokens.superadmin,
+    body: {
+      email: 'fout@zonderpunt',
+      password: 'Password123!',
+      role: 'SECURITY',
+      first_name: 'Bad',
+      last_name: 'Mail',
+    },
+  });
+  assert.equal(invalidUserEmail.status, 400);
+
+  const invalidBoEmail = await api('/api/badgeowners', {
+    method: 'POST',
+    token: tokens.clientCc,
+    body: {
+      email: 'niet-een-mail',
+      password: 'Password123!',
+      first_name: 'Bad',
+      last_name: 'Owner',
+    },
+  });
+  assert.equal(invalidBoEmail.status, 400);
+
+  const invalidProfileEmail = await api('/api/profile', {
+    method: 'PUT',
+    token: tokens.badgeowner,
+    body: { email: 'ongeldig' },
+  });
+  assert.equal(invalidProfileEmail.status, 400);
+
+  // Expliciet null sturen voor verplichte stringvelden bij PUT mag niet als "null" opgeslagen worden -> 400
+  const nullProfileName = await api('/api/profile', {
+    method: 'PUT',
+    token: tokens.badgeowner,
+    body: { first_name: null },
+  });
+  assert.equal(nullProfileName.status, 400);
+
+  const nullDatacenterName = await api('/api/datacenters/1', {
+    method: 'PUT',
+    token: tokens.superadmin,
+    body: { name: null },
+  });
+  assert.equal(nullDatacenterName.status, 400);
+
+  const nullCompanyName = await api('/api/companies/1', {
+    method: 'PUT',
+    token: tokens.superadmin,
+    body: { name: null },
+  });
+  assert.equal(nullCompanyName.status, 400);
+
+  // Verifieer dat bestaande profielnaam onaangetast bleef
+  const profileAfter = await api('/api/profile', { token: tokens.badgeowner });
+  assert.equal(profileAfter.status, 200);
+  assert.notEqual(profileAfter.data.profile.first_name, 'null');
+});
