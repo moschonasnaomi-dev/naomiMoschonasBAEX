@@ -101,14 +101,14 @@ router.put(
     if (body.phone !== undefined) {
       const parsedPhone = parseOptionalString(body.phone);
       if (!parsedPhone.valid) {
-        return res.status(400).json({ error: 'Veld phone moet een geldige tekst zijn.' });
+        return res.status(400).json({ error: 'Veld Telefoonnummer moet een geldige tekst zijn.' });
       }
       phone = parsedPhone.value;
     }
 
     if (!firstName || !lastName || !email) {
       return res.status(400).json({
-        error: 'Velden first_name, last_name en email mogen niet leeg zijn.',
+        error: 'Velden Voornaam, Achternaam en E-mailadres mogen niet leeg zijn.',
       });
     }
     if (!isValidEmail(email)) {
@@ -121,7 +121,7 @@ router.put(
     if (body.new_password !== undefined && body.new_password !== '') {
       if (typeof body.current_password !== 'string' || !body.current_password) {
         return res.status(400).json({
-          error: 'current_password is verplicht bij het wijzigen van het wachtwoord.',
+          error: 'Huidig wachtwoord is verplicht bij het wijzigen van het wachtwoord.',
         });
       }
       const matches = await bcrypt.compare(body.current_password, existing.password_hash);

@@ -73,14 +73,14 @@ function parseLogFilters(query) {
     } else if (raw === 'false' || raw === '0') {
       conditions.push('al.granted = 0');
     } else {
-      return { error: 'Ongeldige granted filter. Gebruik true of false.' };
+      return { error: 'Ongeldige Resultaat-filter. Gebruik true of false.' };
     }
   }
 
   if (query.server_room_id !== undefined && query.server_room_id !== '') {
     const roomId = parsePositiveInt(query.server_room_id);
     if (!roomId) {
-      return { error: 'Ongeldige server_room_id parameter.' };
+      return { error: 'Ongeldige Serverruimte-parameter.' };
     }
     conditions.push('al.server_room_id = ?');
     params.push(roomId);
@@ -106,7 +106,7 @@ function parseLogFilters(query) {
 
   if (query.from !== undefined && query.from !== '') {
     if (!isValidIsoDate(query.from)) {
-      return { error: 'Ongeldige from datumparameter.' };
+      return { error: 'Ongeldige datum voor Vanaf datum.' };
     }
     const fromIso = new Date(Date.parse(query.from)).toISOString();
     conditions.push('datetime(al.scanned_at) >= datetime(?)');
@@ -115,7 +115,7 @@ function parseLogFilters(query) {
 
   if (query.to !== undefined && query.to !== '') {
     if (!isValidIsoDate(query.to)) {
-      return { error: 'Ongeldige to datumparameter.' };
+      return { error: 'Ongeldige datum voor Tot en met datum.' };
     }
     const rawTo = String(query.to).trim();
     const toDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTo)
@@ -169,7 +169,7 @@ router.post(
         typeof badge_code === 'string' ? badge_code.trim().toUpperCase() : '';
 
       if (!normalizedBadgeCode) {
-        return res.status(400).json({ error: 'badge_code is verplicht.' });
+        return res.status(400).json({ error: 'Badge-code is verplicht.' });
       }
 
       const hasRoomId =
@@ -178,7 +178,7 @@ router.post(
 
       if (!hasRoomId && !hasRoomCode) {
         return res.status(400).json({
-          error: 'Geef een server_room_id of server_room_code op.',
+          error: 'Geef een Serverruimte of Serverruimte-code op.',
         });
       }
 
@@ -200,7 +200,7 @@ router.post(
       if (hasRoomId) {
         const parsedRoomId = parsePositiveInt(server_room_id);
         if (!parsedRoomId) {
-          return res.status(400).json({ error: 'Ongeldige server_room_id.' });
+          return res.status(400).json({ error: 'Ongeldige Serverruimte.' });
         }
         room = db.prepare(`${roomSelect} WHERE sr.id = ?`).get(parsedRoomId);
       } else {
