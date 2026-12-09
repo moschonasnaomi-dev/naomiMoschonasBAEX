@@ -413,6 +413,7 @@ export class ShellComponent {
   private readonly api = inject(ApiService);
   readonly auth = inject(AuthService);
   readonly theme = inject(ThemeService);
+  // Link naar de zelfstandige OpenAPI 3.0.3 API Explorer op de Express-backend (alleen zichtbaar voor SUPERADMIN)
   readonly apiDocsUrl = `${this.api.baseUrl}/docs`;
 
   // Reactief menu: toont uitsluitend links waarvoor de ingelogde gebruiker rechten heeft

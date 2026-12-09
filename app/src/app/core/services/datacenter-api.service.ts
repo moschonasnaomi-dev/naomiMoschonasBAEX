@@ -336,12 +336,13 @@ export class DatacenterApiService {
     return this.api.get<ScannerAnalytics>('/scanners/analytics');
   }
 
-  // Admin Audit Trail (read-only)
+  // Admin Audit Trail (strikt read-only; alleen GET en CSV-export voor SUPERADMIN & SECURITY)
   async getAuditLogsPage(filters: AuditLogFilters = {}): Promise<AuditLogsPage> {
     const query = this.buildAuditLogQuery(filters);
     return this.api.get<AuditLogsPage>(`/audit-logs${query}`);
   }
 
+  /** Downloadt de CSV-export met alle actieve filters, maar zonder `limit`/`offset`-paginatie. */
   async exportAuditLogsCsv(
     filters: AuditLogFilters = {}
   ): Promise<{ content: string; filename: string | null }> {
@@ -353,6 +354,7 @@ export class DatacenterApiService {
     return this.api.downloadText(`/audit-logs/export${query}`);
   }
 
+  /** Zet optionele auditfilters om in een veilige URL-querystring via `URLSearchParams`. */
   private buildAuditLogQuery(filters: AuditLogFilters): string {
     const params = new URLSearchParams();
     if (filters.limit !== undefined) params.set('limit', String(filters.limit));

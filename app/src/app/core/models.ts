@@ -282,6 +282,7 @@ export interface ScannerAnalytics {
   datacenter_occupancy: DatacenterOccupancy[];
 }
 
+// Admin Audit Trail modellen (sluiten aan op `/api/audit-logs` en `/api/audit-logs/export`)
 export type AuditAction =
   | 'CREATE'
   | 'UPDATE'
