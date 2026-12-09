@@ -9,6 +9,11 @@ function daysFromNowIso(days) {
   return date.toISOString();
 }
 
+function hoursFromNowIso(hours) {
+  const date = new Date(Date.now() + hours * 60 * 60 * 1000);
+  return date.toISOString();
+}
+
 function seed() {
   const db = initializeDatabase();
   const passwordHash = bcrypt.hashSync(DEFAULT_PASSWORD, 10);
@@ -333,7 +338,7 @@ function seed() {
       'TEMPORARY',
       'ACTIVE',
       daysFromNowIso(-2),
-      daysFromNowIso(30),
+      daysFromNowIso(4),
       clientCc1Id
     ).lastInsertRowid
   );
@@ -397,15 +402,36 @@ function seed() {
   // Mark (FinSecure, ingetrokken): had toegang tot BRU1-HA-SR02
   insertBadgeRoom.run(badgeMarkId, fsBruHaSr2, clientFs1Id);
 
-  // 8. Voorbeeld scanner logs
+  // 8. Voorbeeld scanner logs (verspreid over laatste 7 dagen voor dashboard-analytics & alerts)
   const insertLog = db.prepare(`
-    INSERT INTO access_logs (badge_code, badge_id, server_room_id, granted, reason)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO access_logs (badge_code, badge_id, server_room_id, granted, reason, scanned_at)
+    VALUES (?, ?, ?, ?, ?, ?)
   `);
 
-  insertLog.run('BDG-CC-1001', badgeJanId, ccAmsHaSr1, 1, 'Toegang verleend');
-  insertLog.run('BDG-CC-1003', badgeTomId, ccAmsHbSr1, 0, 'Badge is verlopen');
-  insertLog.run('BDG-FS-2002', badgeMarkId, fsBruHaSr2, 0, 'Badge is niet actief (REVOKED)');
+  // Historische scans (dag -6 t/m dag -1)
+  insertLog.run('BDG-CC-1001', badgeJanId, ccAmsHaSr1, 1, 'Toegang verleend.', hoursFromNowIso(-140));
+  insertLog.run('BDG-FS-2001', badgeLisaId, fsAmsHaSr2, 1, 'Toegang verleend.', hoursFromNowIso(-136));
+  insertLog.run('BDG-CC-1001', badgeJanId, ccBruHaSr1, 1, 'Toegang verleend.', hoursFromNowIso(-115));
+  insertLog.run('BDG-FS-2002', badgeMarkId, fsBruHaSr2, 0, 'Badge is niet actief (REVOKED).', hoursFromNowIso(-112));
+  insertLog.run('BDG-CC-1002', badgeSaraId, ccAmsHaSr1, 1, 'Toegang verleend.', hoursFromNowIso(-90));
+  insertLog.run('BDG-CC-1001', badgeJanId, ccAmsHbSr1, 0, 'Badge heeft geen toegang tot deze specifieke serverruimte.', hoursFromNowIso(-86));
+  insertLog.run('BDG-FS-2001', badgeLisaId, fsBruHbSr1, 1, 'Toegang verleend.', hoursFromNowIso(-68));
+  insertLog.run('BDG-UNKNOWN-404', null, ccAmsHaSr1, 0, 'Onbekende badge-code.', hoursFromNowIso(-64));
+  insertLog.run('BDG-CC-1001', badgeJanId, ccAmsHaSr1, 1, 'Toegang verleend.', hoursFromNowIso(-46));
+  insertLog.run('BDG-CC-1002', badgeSaraId, ccAmsHaSr1, 1, 'Toegang verleend.', hoursFromNowIso(-42));
+  insertLog.run('BDG-FS-2001', badgeLisaId, fsAmsHaSr2, 1, 'Toegang verleend.', hoursFromNowIso(-28));
+
+  // Recente scans (< 24 uur): inclusief verdachte activiteit (>= 3 weigeringen) voor security alerts
+  insertLog.run('BDG-CC-1001', badgeJanId, ccAmsHaSr1, 1, 'Toegang verleend.', hoursFromNowIso(-6));
+  insertLog.run('BDG-CC-1002', badgeSaraId, ccAmsHaSr1, 1, 'Toegang verleend.', hoursFromNowIso(-5));
+  insertLog.run('BDG-CC-1003', badgeTomId, ccAmsHbSr1, 0, 'Tijdelijke badge is verlopen.', hoursFromNowIso(-4.5));
+  insertLog.run('BDG-CC-1003', badgeTomId, ccAmsHbSr1, 0, 'Tijdelijke badge is verlopen.', hoursFromNowIso(-4.2));
+  insertLog.run('BDG-CC-1003', badgeTomId, ccAmsHbSr1, 0, 'Tijdelijke badge is verlopen.', hoursFromNowIso(-4));
+  insertLog.run('BDG-FS-2002', badgeMarkId, fsBruHaSr2, 0, 'Badge is niet actief (REVOKED).', hoursFromNowIso(-3));
+  insertLog.run('BDG-FS-2001', badgeLisaId, ccAmsHaSr1, 0, 'Serverruimte behoort niet tot het bedrijf van deze badgeowner.', hoursFromNowIso(-2.2));
+  insertLog.run('BDG-FS-2001', badgeLisaId, ccAmsHaSr1, 0, 'Serverruimte behoort niet tot het bedrijf van deze badgeowner.', hoursFromNowIso(-1.6));
+  insertLog.run('BDG-FS-2001', badgeLisaId, ccAmsHaSr1, 0, 'Serverruimte behoort niet tot het bedrijf van deze badgeowner.', hoursFromNowIso(-1.1));
+  insertLog.run('BDG-CC-1001', badgeJanId, ccBruHaSr1, 1, 'Toegang verleend.', hoursFromNowIso(-0.5));
 
   // Gebruik superadminId alleen voor audit-referentie indien nodig
   void superadminId;
