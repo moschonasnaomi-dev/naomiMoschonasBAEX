@@ -1,3 +1,8 @@
+/**
+ * Globale overlay-component (gemount in `<app-root>`) die de toasts en bevestigingsmodal
+ * uit `UiFeedbackService` rendert, inclusief ARIA-attributen (`aria-live`, `role="dialog"`,
+ * `aria-modal`) en sluiten met de `Escape`-toets.
+ */
 import { Component, HostListener, inject } from '@angular/core';
 import { UiFeedbackService } from '../services/ui-feedback.service';
 
@@ -332,6 +337,7 @@ import { UiFeedbackService } from '../services/ui-feedback.service';
 export class UiFeedbackHostComponent {
   readonly ui = inject(UiFeedbackService);
 
+  // Toegankelijkheid: sluit een geopende bevestigingsmodal als gebruiker op Escape drukt
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
     if (this.ui.confirmDialog()) {

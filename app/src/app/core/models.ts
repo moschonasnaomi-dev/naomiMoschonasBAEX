@@ -1,7 +1,15 @@
+/**
+ * Centrale TypeScript-domeinmodellen en API-contracten voor de hele frontend.
+ *
+ * Alle interfaces sluiten 1-op-1 aan op de JSON-responses van de Express API
+ * (snake_case veldnamen), waardoor TypeScript tijdens de build typefouten direct opvangt.
+ */
+
 export type UserRole = 'SUPERADMIN' | 'NOC_ADMIN' | 'SECURITY' | 'CLIENT' | 'BADGEOWNER';
 
 export type BadgeType = 'PERMANENT' | 'TEMPORARY';
 export type BadgeStatus = 'ACTIVE' | 'INACTIVE' | 'REVOKED';
+/** Berekende status inclusief tijdafhankelijke toestanden (`EXPIRED` en `PENDING`). */
 export type EffectiveBadgeStatus = 'ACTIVE' | 'INACTIVE' | 'REVOKED' | 'EXPIRED' | 'PENDING';
 
 export interface AuthUser {
