@@ -16,6 +16,8 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
         <p class="page-subtitle">
           @if (auth.role() === 'BADGEOWNER') {
             Pas hier je persoonlijke gegevens aan en bekijk je badge-status en toegewezen serverruimtes.
+          } @else if (auth.role() === 'SECURITY') {
+            Bekijk hier je persoonlijke gegevens. Je profiel is alleen-lezen.
           } @else {
             Beheer je eigen persoonlijke gegevens en wachtwoord.
           }
@@ -41,6 +43,7 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
               name="firstName"
               class="form-control"
               required
+              [readonly]="auth.role() === 'SECURITY'"
               [ngModel]="firstName()"
               (ngModelChange)="firstName.set($event)"
             />
@@ -52,6 +55,7 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
               name="lastName"
               class="form-control"
               required
+              [readonly]="auth.role() === 'SECURITY'"
               [ngModel]="lastName()"
               (ngModelChange)="lastName.set($event)"
             />
@@ -64,6 +68,7 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
               type="email"
               class="form-control"
               required
+              [readonly]="auth.role() === 'SECURITY'"
               [ngModel]="email()"
               (ngModelChange)="email.set($event)"
             />
@@ -74,6 +79,7 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
               id="phone"
               name="phone"
               class="form-control"
+              [readonly]="auth.role() === 'SECURITY'"
               [ngModel]="phone()"
               (ngModelChange)="phone.set($event)"
               placeholder="+31 6 ..."
@@ -81,38 +87,40 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
           </div>
         </div>
 
-        <hr style="border: none; border-top: 1px solid var(--border); margin: 1.25rem 0;" />
-        <h3 style="font-size: 0.95rem; margin-bottom: 0.75rem;">Wachtwoord wijzigen (optioneel)</h3>
-        <div class="form-grid">
-          <div class="form-group">
-            <label for="currentPassword">Huidig wachtwoord</label>
-            <input
-              id="currentPassword"
-              name="currentPassword"
-              type="password"
-              class="form-control"
-              [ngModel]="currentPassword()"
-              (ngModelChange)="currentPassword.set($event)"
-            />
+        @if (auth.role() !== 'SECURITY') {
+          <hr style="border: none; border-top: 1px solid var(--border); margin: 1.25rem 0;" />
+          <h3 style="font-size: 0.95rem; margin-bottom: 0.75rem;">Wachtwoord wijzigen (optioneel)</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="currentPassword">Huidig wachtwoord</label>
+              <input
+                id="currentPassword"
+                name="currentPassword"
+                type="password"
+                class="form-control"
+                [ngModel]="currentPassword()"
+                (ngModelChange)="currentPassword.set($event)"
+              />
+            </div>
+            <div class="form-group">
+              <label for="newPassword">Nieuw wachtwoord (min. 6 tekens)</label>
+              <input
+                id="newPassword"
+                name="newPassword"
+                type="password"
+                class="form-control"
+                [ngModel]="newPassword()"
+                (ngModelChange)="newPassword.set($event)"
+              />
+            </div>
           </div>
-          <div class="form-group">
-            <label for="newPassword">Nieuw wachtwoord (min. 6 tekens)</label>
-            <input
-              id="newPassword"
-              name="newPassword"
-              type="password"
-              class="form-control"
-              [ngModel]="newPassword()"
-              (ngModelChange)="newPassword.set($event)"
-            />
-          </div>
-        </div>
 
-        <div class="form-actions">
-          <button type="submit" class="btn btn-primary" [disabled]="saving()">
-            {{ saving() ? 'Opslaan...' : 'Gegevens opslaan' }}
-          </button>
-        </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" [disabled]="saving()">
+              {{ saving() ? 'Opslaan...' : 'Gegevens opslaan' }}
+            </button>
+          </div>
+        }
       </form>
     </div>
 
@@ -234,6 +242,8 @@ export class ProfileComponent implements OnInit {
   }
 
   async saveProfile(): Promise<void> {
+    if (this.auth.role() === 'SECURITY') return;
+
     this.saving.set(true);
     this.errorMessage.set(null);
     this.successMessage.set(null);
