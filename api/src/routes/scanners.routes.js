@@ -1,3 +1,14 @@
+/**
+ * Entry Point Scanner, toegangslogs, CSV compliance-export en dashboard-analytics (`/api/scanners`).
+ *
+ * Endpoints:
+ * - `POST /api/scanners/verify`      : kernbeslissing voor fysieke toegang (API-key OF SUPERADMIN JWT).
+ *   Voert 7 opeenvolgende controles uit en logt ELKE poging in `access_logs`.
+ * - `GET  /api/scanners/logs`        : doorzoekbare en gepagineerde auditlogs (SUPERADMIN & SECURITY).
+ * - `GET  /api/scanners/logs/export` : Excel-veilige UTF-8 CSV-export met formula-injection bescherming.
+ * - `GET  /api/scanners/analytics`   : geaggregeerde KPI's, 7-daagse trend, security alerts (>= 3
+ *   weigeringen in 24u), verloop-radar (< 7 dagen) en bezettingsgraad per datacenter.
+ */
 import express from 'express';
 import { getDb } from '../db/database.js';
 import {
@@ -14,6 +25,10 @@ import {
 
 const router = express.Router();
 
+/**
+ * Normaliseert SQLite timestamps (`YYYY-MM-DD HH:MM:SS`) naar volledige UTC ISO-8601 strings
+ * zodat de Angular-frontend datums altijd correct in de lokale tijdzone van de browser toont.
+ */
 function normalizeTimestampToIso(value) {
   if (!value || typeof value !== 'string') return value;
   // SQLite datetime('now') retourneert 'YYYY-MM-DD HH:MM:SS' in UTC zonder 'T'/'Z'
@@ -23,6 +38,10 @@ function normalizeTimestampToIso(value) {
   return value;
 }
 
+/**
+ * Escapet een celwaarde voor RFC-4180 CSV én beschermt tegen CSV Formula Injection (CWE-1236)
+ * door waarden die beginnen met `=`, `+`, `-`, `@`, tab of CR te prefixen met een apostrof.
+ */
 function escapeCsvCell(value) {
   const raw = value === null || value === undefined ? '' : String(value);
   // Voorkom CSV formula-injection in Excel (=, +, -, @, tab, CR)
@@ -38,6 +57,11 @@ function parseNonNegativeInt(value) {
   return Number.isInteger(num) && num >= 0 ? num : null;
 }
 
+/**
+ * Bouwt een dynamische, geparametriseerde SQL WHERE-clause op basis van optionele queryfilters
+ * (`granted`, `server_room_id`, `badge_code`, `search`, `from`, `to`).
+ * Gedeeld door zowel `GET /logs` als `GET /logs/export` zodat de export exact overeenkomt met de filterweergave.
+ */
 function parseLogFilters(query) {
   const conditions = [];
   const params = [];
@@ -282,22 +306,30 @@ router.post(
         });
       };
 
+      // Controleketen (fail-closed): toegang wordt alleen verleend als ALLE 6 voorwaarden slagen.
+      // Elke weigering logt direct in `access_logs` met een specifieke reden en code.
+
+      // 1. Account van de badgeowner moet actief zijn
       if (badgeRow.user_is_active !== 1) {
         return deny('USER_INACTIVE', 'Account van badgeowner is gedeactiveerd.');
       }
 
+      // 2. Badge zelf moet status ACTIVE hebben (niet INACTIVE of REVOKED)
       if (badgeRow.status !== 'ACTIVE') {
         return deny('BADGE_INACTIVE', `Badge is niet actief (${badgeRow.status}).`);
       }
 
+      // 3. Startdatum (valid_from) moet al bereikt zijn
       if (effective.is_not_yet_valid) {
         return deny('BADGE_NOT_YET_VALID', 'Badge is nog niet geldig.');
       }
 
+      // 4. Tijdelijke badge mag niet verlopen zijn (valid_until > nu)
       if (effective.is_expired) {
         return deny('BADGE_EXPIRED', 'Tijdelijke badge is verlopen.');
       }
 
+      // 5. Harde tenant-controle: serverruimte moet toegewezen zijn aan hetzelfde bedrijf als de badgeowner
       if (room.company_id === null || room.company_id !== badgeRow.user_company_id) {
         return deny(
           'COMPANY_MISMATCH',
@@ -305,6 +337,7 @@ router.post(
         );
       }
 
+      // 6. Specifieke ruimte-machtiging in de veel-op-veel tabel `badge_server_rooms`
       const roomPermission = db
         .prepare(`
           SELECT 1 FROM badge_server_rooms
@@ -319,6 +352,7 @@ router.post(
         );
       }
 
+      // Alle controles geslaagd -> toegang verlenen en vastleggen in het auditlogboek
       const grantReason = 'Toegang verleend.';
       logAccessAttempt(db, {
         badgeCode: badgeRow.badge_code,
@@ -469,6 +503,8 @@ router.get(
         );
       }
 
+      // Voorzie het CSV-bestand van een UTF-8 BOM (`\uFEFF`) zodat Microsoft Excel
+      // speciale tekens (zoals ë, é) direct correct herkent bij het openen
       const dateStamp = new Date().toISOString().slice(0, 10);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader(

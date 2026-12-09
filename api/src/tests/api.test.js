@@ -1,3 +1,11 @@
+/**
+ * End-to-end integratietests voor de Express API (`npm test` in `api/`).
+ *
+ * Draait met de ingebouwde Node.js testrunner (`node:test`) tegen een volledig
+ * geïsoleerde testdatabase (`test-datacenter.sqlite`) en een echte HTTP-server op
+ * een vrije poort (`listen(0)`), zodat ook middleware, headers, RBAC, transacties
+ * en rate limiting realistisch worden getest.
+ */
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,3 +1,13 @@
+/**
+ * Gebruikersbeheer-routes (`/api/users`).
+ *
+ * Autorisatieregels:
+ * - `SUPERADMIN`: volledig beheer over alle gebruikersrollen (behalve eigen rol/deactivatie/verwijdering).
+ * - `NOC_ADMIN`: mag alleen `CLIENT`- en `BADGEOWNER`-accounts bekijken/verwijderen, en
+ *   uitsluitend `CLIENT`-accounts aanmaken of wijzigen (nooit `SUPERADMIN`, `NOC_ADMIN` of `SECURITY`).
+ * - Badgeowners worden altijd via `/api/badgeowners` aangemaakt/gewijzigd zodat de bijbehorende
+ *   badge en serverruimte-koppelingen in één transactie consistent blijven.
+ */
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import { getDb } from '../db/database.js';
@@ -13,6 +23,7 @@ import {
 const router = express.Router();
 
 const ALL_ROLES = Object.values(ROLES);
+// Rollen die een NOC_ADMIN mag raadplegen/beheren (nooit hogere of beveiligingsrollen)
 const NOC_MANAGED_ROLES = [ROLES.CLIENT, ROLES.BADGEOWNER];
 
 const USER_SELECT = `
@@ -23,6 +34,7 @@ const USER_SELECT = `
   LEFT JOIN companies c ON c.id = u.company_id
 `;
 
+/** Zet SQLite's `is_active` (0/1) om naar een echte boolean en sluit `password_hash` uit. */
 function formatUser(row) {
   if (!row) return null;
   return {
@@ -40,7 +52,7 @@ function formatUser(row) {
   };
 }
 
-// GET /api/users
+// GET /api/users — optioneel filteren op `role` en `company_id`
 router.get(
   '/',
   authenticateToken,
@@ -51,6 +63,7 @@ router.get(
       const conditions = [];
       const params = [];
 
+      // Beperk zichtbaarheid voor NOC_ADMIN hard op de backend (nooit alleen in de UI)
       if (req.user.role === ROLES.NOC_ADMIN) {
         if (req.query.role !== undefined) {
           const requestedRole = String(req.query.role).trim().toUpperCase();
@@ -280,6 +293,7 @@ router.put(
         });
       }
 
+      // Voorkom dat een beheerder per ongeluk zichzelf buitensluit (rol verlagen of deactiveren)
       if (id === req.user.id) {
         if (nextRole !== req.user.role) {
           return res.status(400).json({ error: 'Je kunt je eigen rol niet wijzigen.' });
