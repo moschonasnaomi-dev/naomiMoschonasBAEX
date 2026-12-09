@@ -10,6 +10,7 @@ import {
 import { ApiError } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { DatacenterApiService } from '../../core/services/datacenter-api.service';
+import { UiFeedbackService } from '../../core/services/ui-feedback.service';
 import { triggerCsvDownload } from '../../core/utils/csv.util';
 
 @Component({
@@ -44,9 +45,6 @@ import { triggerCsvDownload } from '../../core/utils/csv.util';
 
     @if (errorMessage()) {
       <div class="alert alert-error">{{ errorMessage() }}</div>
-    }
-    @if (infoMessage()) {
-      <div class="alert alert-success">{{ infoMessage() }}</div>
     }
 
     @if (auth.hasRole('SUPERADMIN')) {
@@ -522,6 +520,7 @@ import { triggerCsvDownload } from '../../core/utils/csv.util';
 })
 export class ScannerComponent implements OnInit {
   private readonly api = inject(DatacenterApiService);
+  private readonly ui = inject(UiFeedbackService);
   readonly auth = inject(AuthService);
 
   readonly badgeCode = signal('BDG-CC-1001');
@@ -545,7 +544,6 @@ export class ScannerComponent implements OnInit {
   readonly scanning = signal(false);
   readonly exporting = signal(false);
   readonly errorMessage = signal<string | null>(null);
-  readonly infoMessage = signal<string | null>(null);
 
   readonly hasActiveFilters = computed(
     () =>
@@ -640,15 +638,16 @@ export class ScannerComponent implements OnInit {
   async exportCsv(): Promise<void> {
     this.exporting.set(true);
     this.errorMessage.set(null);
-    this.infoMessage.set(null);
 
     try {
       const { content, filename } = await this.api.exportAccessLogsCsv(this.buildFilters());
       const dateStamp = new Date().toISOString().slice(0, 10);
       triggerCsvDownload(content, filename ?? `toegangslogs-${dateStamp}.csv`);
-      this.infoMessage.set('CSV compliance-rapport is gedownload.');
+      this.ui.success('CSV compliance-rapport is gedownload.');
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'CSV-export mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'CSV-export mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     } finally {
       this.exporting.set(false);
     }
@@ -666,7 +665,6 @@ export class ScannerComponent implements OnInit {
 
     this.scanning.set(true);
     this.errorMessage.set(null);
-    this.infoMessage.set(null);
 
     try {
       const result = await this.api.verifyScanner({

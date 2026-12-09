@@ -5,6 +5,7 @@ import { AuthUser, BadgeOwner } from '../../core/models';
 import { ApiError } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { DatacenterApiService } from '../../core/services/datacenter-api.service';
+import { UiFeedbackService } from '../../core/services/ui-feedback.service';
 
 @Component({
   selector: 'app-profile',
@@ -27,9 +28,6 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
 
     @if (errorMessage()) {
       <div class="alert alert-error">{{ errorMessage() }}</div>
-    }
-    @if (successMessage()) {
-      <div class="alert alert-success">{{ successMessage() }}</div>
     }
 
     <div class="card">
@@ -198,6 +196,7 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
 })
 export class ProfileComponent implements OnInit {
   private readonly api = inject(DatacenterApiService);
+  private readonly ui = inject(UiFeedbackService);
   readonly auth = inject(AuthService);
 
   readonly firstName = signal('');
@@ -210,7 +209,6 @@ export class ProfileComponent implements OnInit {
   readonly badgeOwnerProfile = signal<BadgeOwner | null>(null);
   readonly saving = signal(false);
   readonly errorMessage = signal<string | null>(null);
-  readonly successMessage = signal<string | null>(null);
 
   async ngOnInit(): Promise<void> {
     await this.loadProfile();
@@ -246,7 +244,6 @@ export class ProfileComponent implements OnInit {
 
     this.saving.set(true);
     this.errorMessage.set(null);
-    this.successMessage.set(null);
 
     try {
       const payload: {
@@ -273,11 +270,11 @@ export class ProfileComponent implements OnInit {
       this.currentPassword.set('');
       this.newPassword.set('');
       await this.auth.refreshCurrentUser();
-      this.successMessage.set('Je persoonlijke gegevens zijn succesvol bijgewerkt.');
+      this.ui.success('Je persoonlijke gegevens zijn succesvol bijgewerkt.');
     } catch (err) {
-      this.errorMessage.set(
-        err instanceof ApiError ? err.message : 'Opslaan mislukt.'
-      );
+      const msg = err instanceof ApiError ? err.message : 'Opslaan mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     } finally {
       this.saving.set(false);
     }

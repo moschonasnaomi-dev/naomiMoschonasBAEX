@@ -4,6 +4,7 @@ import { Company, UserRecord, UserRole } from '../../core/models';
 import { ApiError } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { DatacenterApiService } from '../../core/services/datacenter-api.service';
+import { UiFeedbackService } from '../../core/services/ui-feedback.service';
 
 @Component({
   selector: 'app-users',
@@ -27,9 +28,6 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
 
     @if (errorMessage()) {
       <div class="alert alert-error">{{ errorMessage() }}</div>
-    }
-    @if (successMessage()) {
-      <div class="alert alert-success">{{ successMessage() }}</div>
     }
 
     <div class="card">
@@ -227,12 +225,12 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
 })
 export class UsersComponent implements OnInit {
   private readonly api = inject(DatacenterApiService);
+  private readonly ui = inject(UiFeedbackService);
   readonly auth = inject(AuthService);
 
   readonly isSuperadmin = computed(() => this.auth.role() === 'SUPERADMIN');
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
-  readonly successMessage = signal<string | null>(null);
 
   readonly users = signal<UserRecord[]>([]);
   readonly companies = signal<Company[]>([]);
@@ -328,7 +326,6 @@ export class UsersComponent implements OnInit {
 
   async saveUser(): Promise<void> {
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       const f = this.form();
       const id = this.editingId();
@@ -346,7 +343,7 @@ export class UsersComponent implements OnInit {
           payload.password = f.password;
         }
         await this.api.updateUser(id, payload);
-        this.successMessage.set('Gebruiker bijgewerkt.');
+        this.ui.success('Gebruiker bijgewerkt.');
       } else {
         await this.api.createUser({
           first_name: f.first_name,
@@ -357,27 +354,36 @@ export class UsersComponent implements OnInit {
           role: f.role,
           company_id: f.role === 'CLIENT' ? f.company_id : null,
         });
-        this.successMessage.set('Gebruiker aangemaakt.');
+        this.ui.success('Gebruiker aangemaakt.');
       }
       this.resetForm();
       await this.loadAll();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Opslaan mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Opslaan mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 
   async deleteUser(u: UserRecord): Promise<void> {
-    if (!confirm(`Account "${u.first_name} ${u.last_name}" (${u.email}) verwijderen?`)) {
+    const confirmed = await this.ui.confirm({
+      title: 'Account verwijderen',
+      message: `Weet je zeker dat je account "${u.first_name} ${u.last_name}" (${u.email}) wilt verwijderen?`,
+      confirmText: 'Verwijderen',
+      variant: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       await this.api.deleteUser(u.id);
-      this.successMessage.set('Gebruiker verwijderd.');
+      this.ui.success(`Gebruiker "${u.first_name} ${u.last_name}" verwijderd.`);
       await this.loadAll();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Verwijderen mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Verwijderen mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 }
