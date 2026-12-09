@@ -796,3 +796,117 @@ test('Security hardening: headers, payload-limiet, pre-route SECURITY guard, tim
   });
   assert.equal(validProd.isProduction, true);
 });
+
+test('Admin Audit Trail (/api/audit-logs) registreert beheermutaties, ondersteunt filters/CSV en dwingt RBAC af', async () => {
+  // Maak een badgeowner aan, wijs ruimtes toe, verleng, trek in en verwijder -> elk levert een audit-event op
+  const createBo = await api('/api/badgeowners', {
+    method: 'POST',
+    token: tokens.superadmin,
+    body: {
+      email: 'audit.target@cloudcore.example',
+      password: 'Password123!',
+      first_name: 'Audit',
+      last_name: 'Target',
+      company_id: 1,
+      badge_code: 'BDG-AUDIT-9001',
+      badge_type: 'TEMPORARY',
+      valid_until: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+      server_room_ids: [1],
+    },
+  });
+  assert.equal(createBo.status, 201);
+  const auditOwnerId = createBo.data.badgeowner.id;
+
+  // Verlengen -> EXTEND_BADGE
+  const extendBo = await api(`/api/badgeowners/${auditOwnerId}`, {
+    method: 'PUT',
+    token: tokens.superadmin,
+    body: {
+      valid_until: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    },
+  });
+  assert.equal(extendBo.status, 200);
+
+  // Intrekken -> REVOKE_BADGE
+  const revokeBo = await api(`/api/badgeowners/${auditOwnerId}`, {
+    method: 'PUT',
+    token: tokens.superadmin,
+    body: { status: 'REVOKED' },
+  });
+  assert.equal(revokeBo.status, 200);
+
+  // Ruimtes aanpassen -> ASSIGN_ROOMS
+  const roomsBo = await api(`/api/badgeowners/${auditOwnerId}/server-rooms`, {
+    method: 'PUT',
+    token: tokens.superadmin,
+    body: { server_room_ids: [1, 2] },
+  });
+  assert.equal(roomsBo.status, 200);
+
+  // Verwijderen -> DELETE
+  const deleteBo = await api(`/api/badgeowners/${auditOwnerId}`, {
+    method: 'DELETE',
+    token: tokens.superadmin,
+  });
+  assert.equal(deleteBo.status, 200);
+
+  // SUPERADMIN kan filteren op badge-code in search en ziet alle 5 audit-acties
+  const filtered = await api('/api/audit-logs?search=BDG-AUDIT-9001&entity_type=BADGEOWNER', {
+    token: tokens.superadmin,
+  });
+  assert.equal(filtered.status, 200);
+  const actions = filtered.data.logs.map((l) => l.action);
+  assert.ok(actions.includes('CREATE'));
+  assert.ok(actions.includes('EXTEND_BADGE'));
+  assert.ok(actions.includes('REVOKE_BADGE'));
+  assert.ok(actions.includes('ASSIGN_ROOMS'));
+  assert.ok(actions.includes('DELETE'));
+
+  // SECURITY mag audit-logs lezen en exporteren (read-only), maar niets muteren (403)
+  const secRead = await api('/api/audit-logs?action=REVOKE_BADGE', { token: tokens.security });
+  assert.equal(secRead.status, 200);
+  assert.ok(secRead.data.logs.every((l) => l.action === 'REVOKE_BADGE'));
+
+  const secExportRes = await fetch(`${baseUrl}/api/audit-logs/export?search=BDG-AUDIT-9001`, {
+    headers: { Authorization: `Bearer ${tokens.security}` },
+  });
+  assert.equal(secExportRes.status, 200);
+  assert.match(secExportRes.headers.get('content-type') || '', /text\/csv/i);
+  const csvBytes = new Uint8Array(await secExportRes.arrayBuffer());
+  assert.deepEqual(Array.from(csvBytes.slice(0, 3)), [0xef, 0xbb, 0xbf]);
+  const csvText = new TextDecoder('utf-8').decode(csvBytes);
+  assert.match(csvText, /Audit ID,Tijdstip \(UTC\)/);
+  assert.match(csvText, /BDG-AUDIT-9001/);
+
+  const secMutate = await api('/api/audit-logs', {
+    method: 'DELETE',
+    token: tokens.security,
+  });
+  assert.equal(secMutate.status, 403);
+
+  // NOC_ADMIN, CLIENT en BADGEOWNER mogen geen audit-logs lezen (403)
+  const nocAudit = await api('/api/audit-logs', { token: tokens.noc });
+  assert.equal(nocAudit.status, 403);
+  const clientAudit = await api('/api/audit-logs', { token: tokens.clientCc });
+  assert.equal(clientAudit.status, 403);
+  const boAudit = await api('/api/audit-logs', { token: tokens.badgeowner });
+  assert.equal(boAudit.status, 403);
+});
+
+test('OpenAPI 3.0 specificatie (/api/openapi.json) en interactieve docs (/api/docs) zijn beschikbaar', async () => {
+  const specRes = await api('/api/openapi.json');
+  assert.equal(specRes.status, 200);
+  assert.equal(specRes.data.openapi, '3.0.3');
+  assert.ok(specRes.data.components?.securitySchemes?.bearerAuth);
+  assert.ok(specRes.data.components?.securitySchemes?.scannerApiKey);
+  assert.ok(specRes.data.paths['/scanners/verify']);
+  assert.ok(specRes.data.paths['/audit-logs']);
+  assert.ok(specRes.data.paths['/badgeowners']);
+
+  const docsRes = await fetch(`${baseUrl}/api/docs`);
+  assert.equal(docsRes.status, 200);
+  assert.match(docsRes.headers.get('content-type') || '', /text\/html/i);
+  const html = await docsRes.text();
+  assert.match(html, /OpenAPI 3\.0\.3/);
+  assert.match(html, /\/api\/openapi\.json/);
+});

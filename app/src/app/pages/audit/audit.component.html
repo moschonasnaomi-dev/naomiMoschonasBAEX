@@ -1,0 +1,239 @@
+<div class="page-header">
+  <div>
+    <h1>Admin Audit Trail</h1>
+    <p class="page-subtitle">
+      Alleen-lezen compliance-logboek van alle beheermutaties (wie maakte, wijzigde, verlengde of trok badges en rechten in).
+    </p>
+  </div>
+  <div class="header-actions">
+    <button
+      type="button"
+      class="btn btn-primary"
+      (click)="exportCsv()"
+      [disabled]="exporting() || totalLogs() === 0"
+    >
+      {{ exporting() ? 'Exporteren...' : 'Exporteer CSV' }}
+    </button>
+    <button type="button" class="btn btn-secondary" (click)="loadLogs()" [disabled]="loading()">
+      {{ loading() ? 'Laden...' : 'Vernieuwen' }}
+    </button>
+  </div>
+</div>
+
+@if (errorMessage()) {
+  <div class="alert alert-error">{{ errorMessage() }}</div>
+}
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Beheeractiviteiten</h2>
+      <span class="muted">
+        {{ totalLogs() }} {{ totalLogs() === 1 ? 'gebeurtenis' : 'gebeurtenissen' }} geregistreerd
+        @if (hasActiveFilters()) {
+          (gefilterd)
+        }
+      </span>
+    </div>
+    <div class="header-actions">
+      @if (hasActiveFilters()) {
+        <button type="button" class="btn btn-secondary btn-sm" (click)="resetFilters()">
+          Filters wissen
+        </button>
+      }
+    </div>
+  </div>
+
+  <form class="audit-filter-grid" (ngSubmit)="applyFilters()">
+    <div class="form-group">
+      <label for="auditSearch">Zoeken (actor, label, omschrijving)</label>
+      <input
+        id="auditSearch"
+        name="auditSearch"
+        class="form-control"
+        placeholder="Bijv. BDG-FS-2002, Elena, CloudCore..."
+        [ngModel]="filterSearch()"
+        (ngModelChange)="filterSearch.set($event)"
+      />
+    </div>
+
+    <div class="form-group">
+      <label for="auditAction">Actie</label>
+      <select
+        id="auditAction"
+        name="auditAction"
+        class="form-control"
+        [ngModel]="filterAction()"
+        (ngModelChange)="filterAction.set($event); applyFilters()"
+      >
+        <option value="">Alle acties</option>
+        <option value="CREATE">Aangemaakt (CREATE)</option>
+        <option value="UPDATE">Gewijzigd (UPDATE)</option>
+        <option value="DELETE">Verwijderd (DELETE)</option>
+        <option value="REVOKE_BADGE">Badge ingetrokken (REVOKE_BADGE)</option>
+        <option value="EXTEND_BADGE">Badge verlengd (EXTEND_BADGE)</option>
+        <option value="ASSIGN_ROOMS">Ruimtes gewijzigd (ASSIGN_ROOMS)</option>
+        <option value="UPDATE_PROFILE">Profiel gewijzigd (UPDATE_PROFILE)</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label for="auditEntity">Objecttype</label>
+      <select
+        id="auditEntity"
+        name="auditEntity"
+        class="form-control"
+        [ngModel]="filterEntityType()"
+        (ngModelChange)="filterEntityType.set($event); applyFilters()"
+      >
+        <option value="">Alle objecten</option>
+        <option value="BADGEOWNER">Badgeowner</option>
+        <option value="SERVER_ROOM">Serverruimte</option>
+        <option value="HALL">Zaal</option>
+        <option value="DATACENTER">Datacenter</option>
+        <option value="COMPANY">Company</option>
+        <option value="USER">Gebruiker</option>
+        <option value="PROFILE">Profiel</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label for="auditRole">Rol uitvoerder</label>
+      <select
+        id="auditRole"
+        name="auditRole"
+        class="form-control"
+        [ngModel]="filterActorRole()"
+        (ngModelChange)="filterActorRole.set($event); applyFilters()"
+      >
+        <option value="">Alle rollen</option>
+        <option value="SUPERADMIN">SUPERADMIN</option>
+        <option value="NOC_ADMIN">NOC_ADMIN</option>
+        <option value="CLIENT">CLIENT</option>
+        <option value="BADGEOWNER">BADGEOWNER</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label for="auditFrom">Vanaf datum</label>
+      <input
+        id="auditFrom"
+        name="auditFrom"
+        type="date"
+        class="form-control"
+        [ngModel]="filterFrom()"
+        (ngModelChange)="filterFrom.set($event); applyFilters()"
+      />
+    </div>
+
+    <div class="form-group">
+      <label for="auditTo">Tot en met datum</label>
+      <input
+        id="auditTo"
+        name="auditTo"
+        type="date"
+        class="form-control"
+        [ngModel]="filterTo()"
+        (ngModelChange)="filterTo.set($event); applyFilters()"
+      />
+    </div>
+
+    <div class="form-group filter-submit-col">
+      <button type="submit" class="btn btn-secondary" [disabled]="loading()">
+        Zoeken
+      </button>
+    </div>
+  </form>
+
+  <div class="table-wrapper">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Tijdstip</th>
+          <th>Uitgevoerd door</th>
+          <th>Actie</th>
+          <th>Object</th>
+          <th>Omschrijving</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (log of logs(); track log.id) {
+          <tr>
+            <td class="muted">{{ log.created_at | date: 'dd-MM-yyyy HH:mm:ss' }}</td>
+            <td>
+              <strong>{{ log.actor_name || log.actor_email }}</strong>
+              <div class="actor-meta">
+                <span class="badge badge-neutral">{{ log.actor_role }}</span>
+                <span class="muted">{{ log.actor_email }}</span>
+              </div>
+            </td>
+            <td>
+              <span [class]="actionBadgeClass(log.action)">
+                {{ actionLabel(log.action) }}
+              </span>
+            </td>
+            <td>
+              <span class="badge badge-neutral">{{ entityLabel(log.entity_type) }}</span>
+              @if (log.entity_label) {
+                <div class="mono entity-label">{{ log.entity_label }}</div>
+              }
+            </td>
+            <td>{{ log.summary }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5" class="muted">
+              Geen audit-gebeurtenissen gevonden voor de gekozen filters.
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <!-- PAGINATIE -->
+  <div class="pagination-bar">
+    <div class="muted">
+      @if (totalLogs() > 0) {
+        Toont {{ pageStart() }}–{{ pageEnd() }} van {{ totalLogs() }} gebeurtenissen
+      } @else {
+        0 gebeurtenissen
+      }
+    </div>
+
+    <div class="pagination-controls">
+      <label class="page-size-label muted">
+        Per pagina:
+        <select
+          class="form-control page-size-select"
+          [ngModel]="pageSize()"
+          (ngModelChange)="changePageSize(+$event)"
+        >
+          <option [ngValue]="15">15</option>
+          <option [ngValue]="30">30</option>
+          <option [ngValue]="50">50</option>
+        </select>
+      </label>
+
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        [disabled]="currentPage() <= 1 || loading()"
+        (click)="goToPage(currentPage() - 1)"
+      >
+        Vorige
+      </button>
+      <span class="page-indicator">
+        Pagina {{ currentPage() }} / {{ totalPages() }}
+      </span>
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        [disabled]="currentPage() >= totalPages() || loading()"
+        (click)="goToPage(currentPage() + 1)"
+      >
+        Volgende
+      </button>
+    </div>
+  </div>
+</div>
