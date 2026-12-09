@@ -23,6 +23,8 @@ import usersRoutes from './routes/users.routes.js';
 import badgeownersRoutes from './routes/badgeowners.routes.js';
 import profileRoutes from './routes/profile.routes.js';
 import scannersRoutes from './routes/scanners.routes.js';
+import auditRoutes from './routes/audit.routes.js';
+import docsRoutes from './routes/docs.routes.js';
 import { authenticateToken, ROLES } from './middleware/auth.js';
 
 const app = express();
@@ -119,6 +121,8 @@ app.use('/api/users', usersRoutes);
 app.use('/api/badgeowners', badgeownersRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/scanners', scannersRoutes);
+app.use('/api/audit-logs', auditRoutes);
+app.use('/api', docsRoutes);
 
 // 404-handler voor onbekende routes of niet-ondersteunde HTTP-methodes
 app.use((req, res) => {

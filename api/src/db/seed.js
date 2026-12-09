@@ -38,6 +38,7 @@ function seed() {
   // Schakel foreign keys tijdelijk uit om alle tabellen en autoincrement-tellers schoon te resetten
   db.exec('PRAGMA foreign_keys = OFF;');
   db.exec(`
+    DELETE FROM audit_logs;
     DELETE FROM access_logs;
     DELETE FROM badge_server_rooms;
     DELETE FROM badges;
@@ -205,15 +206,17 @@ function seed() {
     ).lastInsertRowid
   );
 
-  insertUser.run(
-    'noc@datacenter.local',
-    passwordHash,
-    'NOC_ADMIN',
-    'Bram',
-    'Koster',
-    '+31 6 1000 0002',
-    null,
-    1
+  const nocAdminId = Number(
+    insertUser.run(
+      'noc@datacenter.local',
+      passwordHash,
+      'NOC_ADMIN',
+      'Bram',
+      'Koster',
+      '+31 6 1000 0002',
+      null,
+      1
+    ).lastInsertRowid
   );
 
   insertUser.run(
@@ -451,8 +454,99 @@ function seed() {
   insertLog.run('BDG-FS-2001', badgeLisaId, ccAmsHaSr1, 0, 'Serverruimte behoort niet tot het bedrijf van deze badgeowner.', hoursFromNowIso(-1.1));
   insertLog.run('BDG-CC-1001', badgeJanId, ccBruHaSr1, 1, 'Toegang verleend.', hoursFromNowIso(-0.5));
 
-  // Gebruik superadminId alleen voor audit-referentie indien nodig
-  void superadminId;
+  // 9. Voorbeeld Admin Audit Trail (beheermutaties voor ISO 27001 / compliance-overzicht)
+  const insertAudit = db.prepare(`
+    INSERT INTO audit_logs (
+      actor_id, actor_email, actor_role, action,
+      entity_type, entity_id, entity_label, summary, metadata_json, created_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  insertAudit.run(
+    superadminId,
+    'superadmin@datacenter.local',
+    'SUPERADMIN',
+    'CREATE',
+    'DATACENTER',
+    dcAmsId,
+    'DC-AMS-01',
+    'Datacenter Amsterdam North DC (DC-AMS-01) aangemaakt.',
+    JSON.stringify({ city: 'Amsterdam', country: 'Nederland' }),
+    hoursFromNowIso(-168)
+  );
+  insertAudit.run(
+    superadminId,
+    'superadmin@datacenter.local',
+    'SUPERADMIN',
+    'CREATE',
+    'SERVER_ROOM',
+    ccAmsHaSr1,
+    'AMS1-HA-SR01',
+    'Serverruimte CloudCore Primary Cage (AMS1-HA-SR01) toegewezen aan CloudCore NV.',
+    JSON.stringify({ company_id: cloudCoreId, company_name: 'CloudCore NV' }),
+    hoursFromNowIso(-150)
+  );
+  insertAudit.run(
+    nocAdminId,
+    'noc@datacenter.local',
+    'NOC_ADMIN',
+    'CREATE',
+    'USER',
+    clientCc1Id,
+    'client.cloudcore@datacenter.local',
+    'CLIENT-account Daan van Dijk aangemaakt voor CloudCore NV.',
+    JSON.stringify({ role: 'CLIENT', company_id: cloudCoreId }),
+    hoursFromNowIso(-120)
+  );
+  insertAudit.run(
+    clientCc1Id,
+    'client.cloudcore@datacenter.local',
+    'CLIENT',
+    'CREATE',
+    'BADGEOWNER',
+    boSaraId,
+    'BDG-CC-1002',
+    'Tijdelijke badge BDG-CC-1002 aangemaakt voor Sara Bakker (CloudCore NV).',
+    JSON.stringify({ badge_type: 'TEMPORARY', server_room_codes: ['AMS1-HA-SR01'] }),
+    hoursFromNowIso(-48)
+  );
+  insertAudit.run(
+    clientCc1Id,
+    'client.cloudcore@datacenter.local',
+    'CLIENT',
+    'ASSIGN_ROOMS',
+    'BADGEOWNER',
+    boJanId,
+    'BDG-CC-1001',
+    'Serverruimtes bijgewerkt voor Jan de Vries (BDG-CC-1001): AMS1-HA-SR01, BRU1-HA-SR01.',
+    JSON.stringify({ server_room_codes: ['AMS1-HA-SR01', 'BRU1-HA-SR01'] }),
+    hoursFromNowIso(-30)
+  );
+  insertAudit.run(
+    superadminId,
+    'superadmin@datacenter.local',
+    'SUPERADMIN',
+    'REVOKE_BADGE',
+    'BADGEOWNER',
+    boMarkId,
+    'BDG-FS-2002',
+    'Badge BDG-FS-2002 (Mark Jansen, FinSecure BV) ingetrokken (REVOKED).',
+    JSON.stringify({ previous_status: 'ACTIVE', new_status: 'REVOKED' }),
+    hoursFromNowIso(-12)
+  );
+  insertAudit.run(
+    boJanId,
+    'jan.devries@cloudcore.example',
+    'BADGEOWNER',
+    'UPDATE_PROFILE',
+    'PROFILE',
+    boJanId,
+    'jan.devries@cloudcore.example',
+    'Eigen profielgegevens bijgewerkt door Jan de Vries.',
+    JSON.stringify({ password_changed: false }),
+    hoursFromNowIso(-2)
+  );
 
   console.log(`Database succesvol geseed op: ${env.dbPath}`);
   console.log('\nTestaccounts (wachtwoord voor alle accounts: Password123!):');
