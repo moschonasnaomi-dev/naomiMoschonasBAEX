@@ -56,7 +56,7 @@ router.get(
       } else if (req.query.company_id !== undefined && req.query.company_id !== '') {
         companyId = parsePositiveInt(req.query.company_id);
         if (!companyId) {
-          return res.status(400).json({ error: 'Ongeldige company_id parameter.' });
+          return res.status(400).json({ error: 'Ongeldige Company-parameter.' });
         }
       }
 
@@ -133,7 +133,7 @@ router.post(
 
       if (!resolvedEmail || !password || !resolvedFirstName || !resolvedLastName) {
         return res.status(400).json({
-          error: 'Velden email, password, first_name en last_name zijn verplicht.',
+          error: 'Velden Voornaam, Achternaam, E-mailadres en Wachtwoord zijn verplicht.',
         });
       }
 
@@ -145,7 +145,7 @@ router.post(
 
       if (!parsedPhone.valid) {
         return res.status(400).json({
-          error: 'Veld phone moet een geldige tekst zijn.',
+          error: 'Veld Telefoonnummer moet een geldige tekst zijn.',
         });
       }
 
@@ -174,7 +174,7 @@ router.post(
         resolvedCompanyId = parsePositiveInt(company_id);
         if (!resolvedCompanyId) {
           return res.status(400).json({
-            error: 'Een geldige company_id is verplicht.',
+            error: 'Een geldige Company is verplicht.',
           });
         }
       }
@@ -190,21 +190,21 @@ router.post(
       const normalizedBadgeType = String(badge_type).trim().toUpperCase();
       if (!VALID_BADGE_TYPES.includes(normalizedBadgeType)) {
         return res.status(400).json({
-          error: `Ongeldig badge_type. Kies uit: ${VALID_BADGE_TYPES.join(', ')}.`,
+          error: `Ongeldig Type badge. Kies uit: ${VALID_BADGE_TYPES.join(', ')}.`,
         });
       }
 
       const normalizedStatus = String(status).trim().toUpperCase();
       if (!VALID_BADGE_STATUSES.includes(normalizedStatus)) {
         return res.status(400).json({
-          error: `Ongeldige badge status. Kies uit: ${VALID_BADGE_STATUSES.join(', ')}.`,
+          error: `Ongeldige Badge-status. Kies uit: ${VALID_BADGE_STATUSES.join(', ')}.`,
         });
       }
 
       let resolvedValidFrom = new Date().toISOString();
       if (valid_from !== undefined && valid_from !== null && valid_from !== '') {
         if (!isValidIsoDate(valid_from)) {
-          return res.status(400).json({ error: 'Ongeldige valid_from datum.' });
+          return res.status(400).json({ error: 'Ongeldige datum voor Geldig vanaf.' });
         }
         resolvedValidFrom = normalizeIsoDate(valid_from);
       }
@@ -215,13 +215,13 @@ router.post(
       if (normalizedBadgeType === 'TEMPORARY') {
         if (!isValidIsoDate(valid_until)) {
           return res.status(400).json({
-            error: 'Voor een tijdelijke badge (TEMPORARY) is een geldige einddatum (valid_until) verplicht.',
+            error: 'Voor een tijdelijke badge (TEMPORARY) is een geldige datum voor Geldig tot (einddatum) verplicht.',
           });
         }
         resolvedValidUntil = normalizeIsoDate(valid_until);
         if (Date.parse(resolvedValidUntil) <= Date.parse(resolvedValidFrom)) {
           return res.status(400).json({
-            error: 'De einddatum (valid_until) moet na de startdatum (valid_from) liggen.',
+            error: 'Geldig tot (einddatum) moet na Geldig vanaf liggen.',
           });
         }
       }
@@ -343,7 +343,7 @@ router.put(
       if (req.body?.company_id !== undefined) {
         const nextCompanyId = parsePositiveInt(req.body.company_id);
         if (!nextCompanyId) {
-          return res.status(400).json({ error: 'Ongeldige company_id.' });
+          return res.status(400).json({ error: 'Ongeldige Company.' });
         }
         if (req.user.role === ROLES.CLIENT && nextCompanyId !== req.user.company_id) {
           return res.status(403).json({
@@ -373,7 +373,7 @@ router.put(
       if (req.body?.phone !== undefined) {
         const parsedPhone = parseOptionalString(req.body.phone);
         if (!parsedPhone.valid) {
-          return res.status(400).json({ error: 'Veld phone moet een geldige tekst zijn.' });
+          return res.status(400).json({ error: 'Veld Telefoonnummer moet een geldige tekst zijn.' });
         }
         phone = parsedPhone.value;
       }
@@ -386,7 +386,7 @@ router.put(
 
       if (!email || !firstName || !lastName) {
         return res.status(400).json({
-          error: 'Velden email, first_name en last_name mogen niet leeg zijn.',
+          error: 'Velden Voornaam, Achternaam en E-mailadres mogen niet leeg zijn.',
         });
       }
       if (!isValidEmail(email)) {
@@ -419,23 +419,23 @@ router.put(
           : existingBadge.status;
 
       if (!badgeCode) {
-        return res.status(400).json({ error: 'badge_code mag niet leeg zijn.' });
+        return res.status(400).json({ error: 'Badge-code mag niet leeg zijn.' });
       }
       if (!VALID_BADGE_TYPES.includes(badgeType)) {
         return res.status(400).json({
-          error: `Ongeldig badge_type. Kies uit: ${VALID_BADGE_TYPES.join(', ')}.`,
+          error: `Ongeldig Type badge. Kies uit: ${VALID_BADGE_TYPES.join(', ')}.`,
         });
       }
       if (!VALID_BADGE_STATUSES.includes(badgeStatus)) {
         return res.status(400).json({
-          error: `Ongeldige status. Kies uit: ${VALID_BADGE_STATUSES.join(', ')}.`,
+          error: `Ongeldige Badge-status. Kies uit: ${VALID_BADGE_STATUSES.join(', ')}.`,
         });
       }
 
       let validFrom = existingBadge.valid_from;
       if (req.body?.valid_from !== undefined && req.body.valid_from !== null && req.body.valid_from !== '') {
         if (!isValidIsoDate(req.body.valid_from)) {
-          return res.status(400).json({ error: 'Ongeldige valid_from datum.' });
+          return res.status(400).json({ error: 'Ongeldige datum voor Geldig vanaf.' });
         }
         validFrom = normalizeIsoDate(req.body.valid_from);
       }
@@ -447,18 +447,18 @@ router.put(
         if (req.body?.valid_until !== undefined) {
           if (!isValidIsoDate(req.body.valid_until)) {
             return res.status(400).json({
-              error: 'Voor een tijdelijke badge (TEMPORARY) is een geldige einddatum (valid_until) verplicht.',
+              error: 'Voor een tijdelijke badge (TEMPORARY) is een geldige datum voor Geldig tot (einddatum) verplicht.',
             });
           }
           validUntil = normalizeIsoDate(req.body.valid_until);
         } else if (!validUntil) {
           return res.status(400).json({
-            error: 'Voor een tijdelijke badge (TEMPORARY) is een geldige einddatum (valid_until) verplicht.',
+            error: 'Voor een tijdelijke badge (TEMPORARY) is een geldige datum voor Geldig tot (einddatum) verplicht.',
           });
         }
         if (Date.parse(validUntil) <= Date.parse(validFrom)) {
           return res.status(400).json({
-            error: 'De einddatum (valid_until) moet na de startdatum (valid_from) liggen.',
+            error: 'Geldig tot (einddatum) moet na Geldig vanaf liggen.',
           });
         }
       }

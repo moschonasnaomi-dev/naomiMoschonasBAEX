@@ -39,7 +39,7 @@ function parseAuditFilters(query) {
     const normalizedAction = query.action.trim().toUpperCase();
     if (!VALID_ACTIONS.has(normalizedAction)) {
       return {
-        error: `Ongeldige action filter. Kies uit: ${Array.from(VALID_ACTIONS).join(', ')}.`,
+        error: `Ongeldige Actie-filter. Kies uit: ${Array.from(VALID_ACTIONS).join(', ')}.`,
       };
     }
     conditions.push('al.action = ?');
@@ -50,7 +50,7 @@ function parseAuditFilters(query) {
     const normalizedEntity = query.entity_type.trim().toUpperCase();
     if (!VALID_ENTITIES.has(normalizedEntity)) {
       return {
-        error: `Ongeldige entity_type filter. Kies uit: ${Array.from(VALID_ENTITIES).join(', ')}.`,
+        error: `Ongeldige Objecttype-filter. Kies uit: ${Array.from(VALID_ENTITIES).join(', ')}.`,
       };
     }
     conditions.push('al.entity_type = ?');
@@ -60,7 +60,7 @@ function parseAuditFilters(query) {
   if (typeof query.actor_role === 'string' && query.actor_role.trim() !== '') {
     const normalizedRole = query.actor_role.trim().toUpperCase();
     if (!VALID_ACTOR_ROLES.has(normalizedRole)) {
-      return { error: 'Ongeldige actor_role filter.' };
+      return { error: 'Ongeldige Rol uitvoerder-filter.' };
     }
     conditions.push('al.actor_role = ?');
     params.push(normalizedRole);
@@ -79,7 +79,7 @@ function parseAuditFilters(query) {
 
   if (query.from !== undefined && query.from !== '') {
     if (!isValidIsoDate(query.from)) {
-      return { error: 'Ongeldige from datumparameter.' };
+      return { error: 'Ongeldige datum voor Vanaf datum.' };
     }
     const fromIso = new Date(Date.parse(query.from)).toISOString();
     conditions.push('datetime(al.created_at) >= datetime(?)');
@@ -88,7 +88,7 @@ function parseAuditFilters(query) {
 
   if (query.to !== undefined && query.to !== '') {
     if (!isValidIsoDate(query.to)) {
-      return { error: 'Ongeldige to datumparameter.' };
+      return { error: 'Ongeldige datum voor Tot en met datum.' };
     }
     const rawTo = String(query.to).trim();
     const toDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTo)
