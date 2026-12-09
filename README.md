@@ -165,8 +165,8 @@ scannerverificatie blijft beschikbaar voor een geldige apparaat-API-key.
 | Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
 |---|---|---:|---|
 | `GET /health` | Geen | `200` | — |
-| `GET /docs` | Geen (interactieve OpenAPI / Swagger Explorer in de browser) | `200` | — |
-| `GET /openapi.json` | Geen (OpenAPI 3.0.3 JSON voor Insomnia/Postman) | `200` | — |
+| `GET /docs` | Geen (interactieve OpenAPI / Swagger Explorer in de browser; uitgeschakeld in productie) | `200` | `404` in productie |
+| `GET /openapi.json` | Geen (OpenAPI 3.0.3 JSON voor Insomnia/Postman; uitgeschakeld in productie) | `200` | `404` in productie |
 | `POST /auth/login` | `email`, `password` (beide verplicht) | `200` | `400` ontbrekende/ongeldige velden; `401` onjuiste inloggegevens; `403` gedeactiveerd account; `429` te veel inlogpogingen (rate limit) |
 | `GET /auth/me` | Geen | `200` | `401` ongeldig/ontbrekend token; `403` gedeactiveerd account |
 
@@ -180,7 +180,7 @@ Alle datacenter-routes zijn alleen beschikbaar voor `SUPERADMIN`.
 | `GET /datacenters/:id` | Padparameter `id` | `200` | `400` ongeldig ID; `404` niet gevonden |
 | `POST /datacenters` | `name`, `code`, `city`, `country`, `address` (verplicht) | `201` | `400` ontbrekende velden; `409` unieke/databaseconflict |
 | `PUT /datacenters/:id` | Optioneel: `name`, `code`, `city`, `country`, `address` | `200` | `400` ongeldig ID of lege/verplichte waarden; `404` niet gevonden; `409` conflict |
-| `DELETE /datacenters/:id` | Padparameter `id`; geen body | `200` | `400` ongeldig ID; `404` niet gevonden; `409` afhankelijke gegevens |
+| `DELETE /datacenters/:id` | Padparameter `id`; geen body (verwijdert via `ON DELETE CASCADE` ook onderliggende zalen en serverruimtes) | `200` | `400` ongeldig ID; `404` niet gevonden |
 
 ### Hallen
 
@@ -192,7 +192,7 @@ Alle hal-routes zijn alleen beschikbaar voor `SUPERADMIN`.
 | `GET /halls/:id` | Padparameter `id` | `200` | `400` ongeldig ID; `404` niet gevonden |
 | `POST /halls` | `datacenter_id`, `name`, `code` (verplicht); `floor` (optioneel) | `201` | `400` ontbrekende/ongeldige velden; `404` datacenter niet gevonden; `409` conflict |
 | `PUT /halls/:id` | Optioneel: `datacenter_id`, `name`, `code`, `floor` | `200` | `400` ongeldig ID of ongeldige velden; `404` hal/datacenter niet gevonden; `409` conflict |
-| `DELETE /halls/:id` | Padparameter `id`; geen body | `200` | `400` ongeldig ID; `404` niet gevonden; `409` afhankelijke gegevens |
+| `DELETE /halls/:id` | Padparameter `id`; geen body (verwijdert via `ON DELETE CASCADE` ook onderliggende serverruimtes) | `200` | `400` ongeldig ID; `404` niet gevonden |
 
 ### Serverruimtes
 
@@ -207,7 +207,7 @@ serverruimtes van het eigen bedrijf lezen.
 | `GET /server-rooms/:id/badges` | Padparameter `id` | `200` | `400` ongeldig ID; `403` client vraagt ruimte van ander bedrijf op; `404` niet gevonden |
 | `POST /server-rooms` | `hall_id`, `name`, `code` (verplicht); `company_id`, `description` (optioneel) | `201` | `400` ongeldige/ontbrekende velden; `404` hal/bedrijf niet gevonden; `409` conflict |
 | `PUT /server-rooms/:id` | Optioneel: `hall_id`, `company_id`, `name`, `code`, `description` | `200` | `400` ongeldige velden; `404` ruimte/hal/bedrijf niet gevonden; `409` conflict |
-| `DELETE /server-rooms/:id` | Padparameter `id`; geen body | `200` | `400` ongeldig ID; `404` niet gevonden; `409` afhankelijke gegevens |
+| `DELETE /server-rooms/:id` | Padparameter `id`; geen body (verwijdert via `ON DELETE CASCADE` ook gekoppelde badge-toewijzingen) | `200` | `400` ongeldig ID; `404` niet gevonden |
 
 POST, PUT en DELETE van serverruimtes zijn alleen beschikbaar voor
 `SUPERADMIN`.
@@ -269,7 +269,7 @@ persoonlijke profielgegevens wijzigen. `SECURITY` kan het profiel alleen lezen.
 
 | Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
 |---|---|---:|---|
-| `POST /scanners/verify` | `badge_code` en één van `server_room_id` of `server_room_code` | `200` toegang verleend of geweigerd na badgecontrole | `400` ongeldige/ontbrekende invoer; `401` ontbrekende/ongeldige authenticatie; `403` rol niet toegestaan; `404` serverruimte niet gevonden |
+| `POST /scanners/verify` | `badge_code` en één van `server_room_id` of `server_room_code` | `200` toegang verleend of geweigerd na badgecontrole | `400` ongeldige/ontbrekende invoer; `401` ontbrekende/ongeldige authenticatie; `403` rol niet toegestaan; `404` serverruimte niet gevonden; `429` te veel ongeldige scanner API-sleutels |
 | `GET /scanners/logs` | Optionele queryparameters `limit` (max 200; default 50), `offset`, `granted`, `badge_code`, `server_room_id`, `search`, `from`, `to` | `200` | `400` ongeldige filter; `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
 | `GET /scanners/logs/export` | Zelfde filterparameters als `GET /scanners/logs`; retourneert `text/csv` | `200` | `400` ongeldige filter; `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
 | `GET /scanners/analytics` | Geen (geeft scan-totalen, 7-daagse trend, top weigeringsredenen, verdachte alerts, verloop-radar en bezetting) | `200` | `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
@@ -343,4 +343,4 @@ Angular CLI-documentatie de [Angular CLI-handleiding](https://angular.dev/tools/
 1. **Strikte `403` read-only afhandeling voor `SECURITY` (`api/src/app.js`, `api/src/routes/profile.routes.js`, `api/src/routes/scanners.routes.js`):** De eerste AI-implementatie liet `SECURITY` nog `POST /api/scanners/verify` en `PUT /api/profile` uitvoeren en gaf `404` op `PATCH`-requests. Ik heb een centrale middleware in `api/src/app.js` toegevoegd die alle muterende HTTP-methoden (`POST`/`PUT`/`PATCH`/`DELETE`) voor `SECURITY` hard blokkeert met `403`, en regressietests in `api/src/tests/api.test.js` toegevoegd zodat dit bij latere wijzigingen gegarandeerd blijft werken.
 2. **Aanscherpen van `NOC_ADMIN` rechten en oplossen van de login redirect-loop (`api/src/routes/locations.routes.js`, `app/src/app/app.routes.ts`, `app/src/app/core/services/auth.service.ts`):** Na het beperken van `/dashboard` tot `SUPERADMIN` stuurde de gegenereerde `getDefaultRoute()` een ingelogde `NOC_ADMIN` nog steeds naar `/dashboard`, wat een oneindige redirect-loop veroorzaakte. Ik heb de standaardroute voor `NOC_ADMIN` aangepast naar `/badgeowners` en verouderde UI-teksten in `login.component.ts` en `locations.component.ts` opgeschoond.
 3. **Behoud van fysieke scanner-API-key naast strengere gebruikersrollen (`api/src/routes/scanners.routes.js`):** Bij het aanscherpen van de rollen op `POST /api/scanners/verify` heb ik bewust de aparte `x-scanner-api-key` authenticatie voor fysieke entry point scanners behouden, zodat deurscanners zonder gebruikersaccount blijven werken terwijl gebruikersrollen strikt beperkt blijven.
-4. **Uitbreiding naar productieklare UX, analytics, plattegrond, compliance-export, security hardening & frontend unit-tests:** Op basis van code-review heb ik de applicatie verder uitgebreid met dashboard-analytics (pure SVG/CSS grafieken, verloop-radar, security alerts met 1-klik noodstop), een visuele datacenter-plattegrond met cage-inspectie, server-side logfilters met paginatie en formula-injection-veilige CSV-export, een indigo/rose/mint Dark/Light mode toggle, automatische `401`-uitlog met sessiemelding, eigen bevestigingsmodals met `Escape`/ARIA-ondersteuning en toast-notificaties, backend security hardening (login rate limiting, security headers, 100 KB payload-limiet, `timingSafeEqual` API-key verificatie en pre-route `SECURITY`-guard), én een Vitest + `happy-dom` Angular unit-testsuite (19 frontend-tests naast 10 backend-integratietests).
+4. **Uitbreiding naar productieklare UX, analytics, plattegrond, compliance-export, security hardening & frontend unit-tests:** Op basis van code-review heb ik de applicatie verder uitgebreid met dashboard-analytics (pure SVG/CSS grafieken, verloop-radar, security alerts met 1-klik noodstop), een visuele datacenter-plattegrond met cage-inspectie, server-side logfilters met paginatie en formula-injection-veilige CSV-export, een indigo/rose/mint Dark/Light mode toggle, automatische `401`-uitlog met sessiemelding, eigen bevestigingsmodals met `Escape`/ARIA-ondersteuning en toast-notificaties, backend security hardening (login & scanner-key rate limiting zonder `X-Forwarded-For`-spoofing, security headers, 100 KB payload-limiet, HS256 JWT-pinning, `timingSafeEqual` API-key verificatie, pre-route `SECURITY`-guard en generieke 500-foutafhandeling), én een Vitest + `happy-dom` Angular unit-testsuite (22 frontend-tests naast 12 backend-integratietests).

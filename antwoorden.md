@@ -14,7 +14,7 @@ Client-Server: De gebruikersinterface (client) en de dataopslag/logica (server) 
 Stateless: Elk request bevat alle informatie die de server nodig heeft om het te verwerken; de server houdt geen sessiestatus bij tussen requests. In mijn badgeapp stuur ik bij beveiligde endpoints telkens opnieuw het JWT mee in de Authorization: Bearer-header.
 Uniform Interface: Resources worden op een consistente manier benaderd via duidelijke URI's en standaard HTTP-methodes (GET, POST, PUT, DELETE). In mijn badgeapp gebruik ik bijvoorbeeld /api/badgeowners om badgeowners op te halen, aan te maken of te wijzigen in JSON-formaat.
 
-**Eigen mening:** In rest kan je makkelijker rechten per route en HTTP afdwingen. Bij GraphQL is dat wat moeilijker en ingewikkelder. Rest is ook duidelijker en heeft vaste endpoints. Het geeft je een overzichtelijke CRUD-routes. Overfetching of underfetching is hier dan ook nauwelijks een probleem.
+**Eigen mening:** In REST kan je makkelijker rechten per route en HTTP-methode afdwingen. Bij GraphQL is dat wat moeilijker en ingewikkelder. REST is ook duidelijker en heeft vaste endpoints. Het geeft je overzichtelijke CRUD-routes. Overfetching of underfetching is hier dan ook nauwelijks een probleem.
 Wanneer GraphQL wel logisch is: Als er later meerdere verschillende clients bijkomen (bijv. een mobiele app, publieke integraties en dashboards) met sterk wisselende, diep geneste datavragen.
 
 Bron: Fielding, R. T. (2000). Architectural Styles and the Design of Network-based Software Architectures (Hoofdstuk 5). https://ics.uci.edu/~fielding/pubs/dissertation/rest_arch_style.htm
