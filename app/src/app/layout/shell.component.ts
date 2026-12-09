@@ -25,6 +25,11 @@ const NAV_ITEMS: NavItem[] = [
     roles: ['SUPERADMIN'],
   },
   {
+    label: 'Toegangslogs',
+    route: '/scanner',
+    roles: ['SECURITY'],
+  },
+  {
     label: 'Mijn Profiel',
     route: '/profile',
     roles: ['SUPERADMIN', 'NOC_ADMIN', 'SECURITY', 'CLIENT', 'BADGEOWNER'],
