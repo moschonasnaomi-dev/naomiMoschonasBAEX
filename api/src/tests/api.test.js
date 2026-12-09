@@ -460,3 +460,85 @@ test('Entry point scanner (POST /api/scanners/verify) controleert alle toegangsr
   assert.equal(unknownRoom.data.granted, false);
   assert.equal(unknownRoom.data.code, 'ROOM_NOT_FOUND');
 });
+
+test('Toegangslogs ondersteunen filters, paginatie en CSV compliance-export', async () => {
+  // Filter op alleen geweigerd + paginatie
+  const deniedPage = await api('/api/scanners/logs?granted=false&limit=5&offset=0', {
+    token: tokens.security,
+  });
+  assert.equal(deniedPage.status, 200);
+  assert.ok(deniedPage.data.total >= 3);
+  assert.equal(deniedPage.data.limit, 5);
+  assert.equal(deniedPage.data.offset, 0);
+  assert.ok(deniedPage.data.logs.length <= 5);
+  assert.ok(deniedPage.data.logs.every((log) => log.granted === false));
+
+  // Zoekfilter op badgecode
+  const searchRes = await api('/api/scanners/logs?search=BDG-CC-1003', {
+    token: tokens.superadmin,
+  });
+  assert.equal(searchRes.status, 200);
+  assert.ok(searchRes.data.logs.length >= 1);
+  assert.ok(searchRes.data.logs.every((log) => log.badge_code === 'BDG-CC-1003'));
+
+  // Ongeldige filter geeft 400
+  const invalidFilter = await api('/api/scanners/logs?granted=maybe', {
+    token: tokens.security,
+  });
+  assert.equal(invalidFilter.status, 400);
+
+  // CSV export voor SECURITY werkt en bevat UTF-8 CSV header
+  const csvRes = await fetch(`${baseUrl}/api/scanners/logs/export?granted=false`, {
+    headers: { Authorization: `Bearer ${tokens.security}` },
+  });
+  assert.equal(csvRes.status, 200);
+  assert.ok((csvRes.headers.get('content-type') || '').includes('text/csv'));
+  const csvBody = await csvRes.text();
+  assert.ok(csvBody.includes('Badge-code'));
+  assert.ok(csvBody.includes('GEWEIGERD'));
+  assert.ok(!csvBody.includes(',VERLEEND,'));
+
+  // CLIENT en NOC_ADMIN mogen geen CSV exporteren (403)
+  const clientExport = await api('/api/scanners/logs/export', { token: tokens.clientCc });
+  assert.equal(clientExport.status, 403);
+  const nocExport = await api('/api/scanners/logs/export', { token: tokens.noc });
+  assert.equal(nocExport.status, 403);
+});
+
+test('Dashboard analytics en plattegrond-endpoints leveren juiste data en tenant-isolatie', async () => {
+  // Analytics beschikbaar voor SUPERADMIN en SECURITY
+  const analyticsRes = await api('/api/scanners/analytics', { token: tokens.superadmin });
+  assert.equal(analyticsRes.status, 200);
+  assert.equal(analyticsRes.data.daily_activity.length, 7);
+  assert.ok(analyticsRes.data.totals.total_scans > 0);
+  assert.ok(analyticsRes.data.expiring_badges.some((b) => b.badge_code === 'BDG-CC-1002'));
+  assert.ok(analyticsRes.data.suspicious_alerts.length >= 1);
+  assert.ok(analyticsRes.data.datacenter_occupancy.length >= 2);
+
+  // Geblokkeerd voor CLIENT en NOC_ADMIN
+  const clientAnalytics = await api('/api/scanners/analytics', { token: tokens.clientCc });
+  assert.equal(clientAnalytics.status, 403);
+  const nocAnalytics = await api('/api/scanners/analytics', { token: tokens.noc });
+  assert.equal(nocAnalytics.status, 403);
+
+  // Serverruimtes bevatten active_badge_count voor de visuele plattegrond
+  const ccRooms = await api('/api/server-rooms', { token: tokens.clientCc });
+  assert.equal(ccRooms.status, 200);
+  const ownRoom = ccRooms.data.server_rooms[0];
+  assert.equal(typeof ownRoom.active_badge_count, 'number');
+
+  // CLIENT mag badges voor eigen serverruimte inzien
+  const ownBadges = await api(`/api/server-rooms/${ownRoom.id}/badges`, {
+    token: tokens.clientCc,
+  });
+  assert.equal(ownBadges.status, 200);
+  assert.ok(Array.isArray(ownBadges.data.badges));
+
+  // CLIENT krijgt 403 voor serverruimte van ander bedrijf
+  const fsRooms = await api('/api/server-rooms?company_id=2', { token: tokens.superadmin });
+  const otherRoomId = fsRooms.data.server_rooms[0].id;
+  const crossBadges = await api(`/api/server-rooms/${otherRoomId}/badges`, {
+    token: tokens.clientCc,
+  });
+  assert.equal(crossBadges.status, 403);
+});
