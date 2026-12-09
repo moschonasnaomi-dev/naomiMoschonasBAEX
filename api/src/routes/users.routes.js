@@ -2,7 +2,13 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import { getDb } from '../db/database.js';
 import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js';
-import { parsePositiveInt, handleSqliteError } from '../utils/badge.helpers.js';
+import {
+  parsePositiveInt,
+  isValidEmail,
+  parseRequiredString,
+  parseOptionalString,
+  handleSqliteError,
+} from '../utils/badge.helpers.js';
 
 const router = express.Router();
 
@@ -148,9 +154,26 @@ router.post(
         });
       }
 
-      if (!email?.trim() || !password || !first_name?.trim() || !last_name?.trim()) {
+      const resolvedEmail = parseRequiredString(email)?.toLowerCase() ?? null;
+      const resolvedFirstName = parseRequiredString(first_name);
+      const resolvedLastName = parseRequiredString(last_name);
+      const parsedPhone = parseOptionalString(phone);
+
+      if (!resolvedEmail || !password || !resolvedFirstName || !resolvedLastName) {
         return res.status(400).json({
           error: 'Velden email, password, first_name en last_name zijn verplicht.',
+        });
+      }
+
+      if (!isValidEmail(resolvedEmail)) {
+        return res.status(400).json({
+          error: 'Ongeldig e-mailadres.',
+        });
+      }
+
+      if (!parsedPhone.valid) {
+        return res.status(400).json({
+          error: 'Veld phone moet een geldige tekst zijn.',
         });
       }
 
@@ -191,12 +214,12 @@ router.post(
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
-          email.trim().toLowerCase(),
+          resolvedEmail,
           passwordHash,
           normalizedRole,
-          first_name.trim(),
-          last_name.trim(),
-          phone ? String(phone).trim() : null,
+          resolvedFirstName,
+          resolvedLastName,
+          parsedPhone.value,
           resolvedCompanyId,
           activeFlag
         );
@@ -244,7 +267,7 @@ router.put(
 
       const nextRole =
         req.body?.role !== undefined
-          ? String(req.body.role).trim().toUpperCase()
+          ? (parseRequiredString(req.body.role)?.toUpperCase() ?? '')
           : existing.role;
 
       if (!ALL_ROLES.includes(nextRole) || nextRole === ROLES.BADGEOWNER) {
@@ -268,22 +291,24 @@ router.put(
 
       const email =
         req.body?.email !== undefined
-          ? String(req.body.email).trim().toLowerCase()
+          ? (parseRequiredString(req.body.email)?.toLowerCase() ?? null)
           : existing.email;
       const firstName =
         req.body?.first_name !== undefined
-          ? String(req.body.first_name).trim()
+          ? parseRequiredString(req.body.first_name)
           : existing.first_name;
       const lastName =
         req.body?.last_name !== undefined
-          ? String(req.body.last_name).trim()
+          ? parseRequiredString(req.body.last_name)
           : existing.last_name;
-      const phone =
-        req.body?.phone !== undefined
-          ? req.body.phone
-            ? String(req.body.phone).trim()
-            : null
-          : existing.phone;
+      let phone = existing.phone;
+      if (req.body?.phone !== undefined) {
+        const parsedPhone = parseOptionalString(req.body.phone);
+        if (!parsedPhone.valid) {
+          return res.status(400).json({ error: 'Veld phone moet een geldige tekst zijn.' });
+        }
+        phone = parsedPhone.value;
+      }
       const isActive =
         req.body?.is_active !== undefined
           ? req.body.is_active === true || req.body.is_active === 1
@@ -294,6 +319,11 @@ router.put(
       if (!email || !firstName || !lastName) {
         return res.status(400).json({
           error: 'Velden email, first_name en last_name mogen niet leeg zijn.',
+        });
+      }
+      if (!isValidEmail(email)) {
+        return res.status(400).json({
+          error: 'Ongeldig e-mailadres.',
         });
       }
 
