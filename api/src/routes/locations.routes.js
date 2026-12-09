@@ -1,0 +1,682 @@
+import express from 'express';
+import { getDb } from '../db/database.js';
+import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js';
+import { parsePositiveInt, handleSqliteError } from '../utils/badge.helpers.js';
+
+export const datacentersRouter = express.Router();
+export const hallsRouter = express.Router();
+export const serverRoomsRouter = express.Router();
+
+// ============================================================================
+// DATACENTERS (/api/datacenters)
+// ============================================================================
+
+datacentersRouter.get(
+  '/',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  (_req, res, next) => {
+    try {
+      const db = getDb();
+      const rows = db
+        .prepare(`
+          SELECT d.*,
+                 (SELECT COUNT(*) FROM halls h WHERE h.datacenter_id = d.id) AS hall_count,
+                 (SELECT COUNT(*) FROM server_rooms sr
+                  INNER JOIN halls h ON h.id = sr.hall_id
+                  WHERE h.datacenter_id = d.id) AS server_room_count
+          FROM datacenters d
+          ORDER BY d.code
+        `)
+        .all();
+
+      return res.json({ datacenters: rows });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+datacentersRouter.get(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig datacenter-ID.' });
+      }
+
+      const db = getDb();
+      const datacenter = db.prepare('SELECT * FROM datacenters WHERE id = ?').get(id);
+      if (!datacenter) {
+        return res.status(404).json({ error: 'Datacenter niet gevonden.' });
+      }
+
+      const halls = db
+        .prepare('SELECT * FROM halls WHERE datacenter_id = ? ORDER BY code')
+        .all(id);
+
+      return res.json({ datacenter: { ...datacenter, halls } });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+datacentersRouter.post(
+  '/',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN),
+  (req, res, next) => {
+    try {
+      const { name, code, city, country, address } = req.body ?? {};
+      if (
+        !name?.trim() ||
+        !code?.trim() ||
+        !city?.trim() ||
+        !country?.trim() ||
+        !address?.trim()
+      ) {
+        return res.status(400).json({
+          error: 'Velden name, code, city, country en address zijn verplicht.',
+        });
+      }
+
+      const db = getDb();
+      const result = db
+        .prepare(`
+          INSERT INTO datacenters (name, code, city, country, address)
+          VALUES (?, ?, ?, ?, ?)
+        `)
+        .run(
+          name.trim(),
+          code.trim().toUpperCase(),
+          city.trim(),
+          country.trim(),
+          address.trim()
+        );
+
+      const created = db
+        .prepare('SELECT * FROM datacenters WHERE id = ?')
+        .get(Number(result.lastInsertRowid));
+
+      return res.status(201).json({ datacenter: created });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);
+
+datacentersRouter.put(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig datacenter-ID.' });
+      }
+
+      const db = getDb();
+      const existing = db.prepare('SELECT * FROM datacenters WHERE id = ?').get(id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Datacenter niet gevonden.' });
+      }
+
+      const name = req.body?.name !== undefined ? String(req.body.name).trim() : existing.name;
+      const code =
+        req.body?.code !== undefined
+          ? String(req.body.code).trim().toUpperCase()
+          : existing.code;
+      const city = req.body?.city !== undefined ? String(req.body.city).trim() : existing.city;
+      const country =
+        req.body?.country !== undefined ? String(req.body.country).trim() : existing.country;
+      const address =
+        req.body?.address !== undefined ? String(req.body.address).trim() : existing.address;
+
+      if (!name || !code || !city || !country || !address) {
+        return res.status(400).json({
+          error: 'Velden name, code, city, country en address mogen niet leeg zijn.',
+        });
+      }
+
+      db.prepare(`
+        UPDATE datacenters
+        SET name = ?, code = ?, city = ?, country = ?, address = ?, updated_at = datetime('now')
+        WHERE id = ?
+      `).run(name, code, city, country, address, id);
+
+      const updated = db.prepare('SELECT * FROM datacenters WHERE id = ?').get(id);
+      return res.json({ datacenter: updated });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);
+
+datacentersRouter.delete(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig datacenter-ID.' });
+      }
+
+      const db = getDb();
+      const result = db.prepare('DELETE FROM datacenters WHERE id = ?').run(id);
+      if (result.changes === 0) {
+        return res.status(404).json({ error: 'Datacenter niet gevonden.' });
+      }
+
+      return res.json({ message: 'Datacenter verwijderd.' });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);
+
+// ============================================================================
+// HALLS / ZALEN (/api/halls)
+// ============================================================================
+
+hallsRouter.get(
+  '/',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  (req, res, next) => {
+    try {
+      const db = getDb();
+      const conditions = [];
+      const params = [];
+
+      if (req.query.datacenter_id !== undefined) {
+        const dcId = parsePositiveInt(req.query.datacenter_id);
+        if (!dcId) {
+          return res.status(400).json({ error: 'Ongeldige datacenter_id parameter.' });
+        }
+        conditions.push('h.datacenter_id = ?');
+        params.push(dcId);
+      }
+
+      const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const rows = db
+        .prepare(`
+          SELECT h.*,
+                 d.name AS datacenter_name, d.code AS datacenter_code, d.city AS datacenter_city,
+                 (SELECT COUNT(*) FROM server_rooms sr WHERE sr.hall_id = h.id) AS server_room_count
+          FROM halls h
+          INNER JOIN datacenters d ON d.id = h.datacenter_id
+          ${whereClause}
+          ORDER BY d.code, h.code
+        `)
+        .all(...params);
+
+      return res.json({ halls: rows });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+hallsRouter.get(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig zaal-ID.' });
+      }
+
+      const db = getDb();
+      const hall = db
+        .prepare(`
+          SELECT h.*, d.name AS datacenter_name, d.code AS datacenter_code
+          FROM halls h
+          INNER JOIN datacenters d ON d.id = h.datacenter_id
+          WHERE h.id = ?
+        `)
+        .get(id);
+
+      if (!hall) {
+        return res.status(404).json({ error: 'Zaal niet gevonden.' });
+      }
+
+      const serverRooms = db
+        .prepare(`
+          SELECT sr.*, c.name AS company_name
+          FROM server_rooms sr
+          LEFT JOIN companies c ON c.id = sr.company_id
+          WHERE sr.hall_id = ?
+          ORDER BY sr.code
+        `)
+        .all(id);
+
+      return res.json({ hall: { ...hall, server_rooms: serverRooms } });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+hallsRouter.post(
+  '/',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN),
+  (req, res, next) => {
+    try {
+      const { datacenter_id, name, code, floor } = req.body ?? {};
+      const dcId = parsePositiveInt(datacenter_id);
+
+      if (!dcId || !name?.trim() || !code?.trim()) {
+        return res.status(400).json({
+          error: 'Velden datacenter_id, name en code zijn verplicht.',
+        });
+      }
+
+      const db = getDb();
+      const dc = db.prepare('SELECT id FROM datacenters WHERE id = ?').get(dcId);
+      if (!dc) {
+        return res.status(404).json({ error: 'Opgegeven datacenter niet gevonden.' });
+      }
+
+      const result = db
+        .prepare(`
+          INSERT INTO halls (datacenter_id, name, code, floor)
+          VALUES (?, ?, ?, ?)
+        `)
+        .run(dcId, name.trim(), code.trim().toUpperCase(), floor ? String(floor).trim() : null);
+
+      const created = db
+        .prepare(`
+          SELECT h.*, d.name AS datacenter_name, d.code AS datacenter_code
+          FROM halls h
+          INNER JOIN datacenters d ON d.id = h.datacenter_id
+          WHERE h.id = ?
+        `)
+        .get(Number(result.lastInsertRowid));
+
+      return res.status(201).json({ hall: created });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);
+
+hallsRouter.put(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig zaal-ID.' });
+      }
+
+      const db = getDb();
+      const existing = db.prepare('SELECT * FROM halls WHERE id = ?').get(id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Zaal niet gevonden.' });
+      }
+
+      const dcId =
+        req.body?.datacenter_id !== undefined
+          ? parsePositiveInt(req.body.datacenter_id)
+          : existing.datacenter_id;
+      const name = req.body?.name !== undefined ? String(req.body.name).trim() : existing.name;
+      const code =
+        req.body?.code !== undefined
+          ? String(req.body.code).trim().toUpperCase()
+          : existing.code;
+      const floor =
+        req.body?.floor !== undefined
+          ? req.body.floor
+            ? String(req.body.floor).trim()
+            : null
+          : existing.floor;
+
+      if (!dcId || !name || !code) {
+        return res.status(400).json({
+          error: 'Velden datacenter_id, name en code moeten geldig zijn.',
+        });
+      }
+
+      const dc = db.prepare('SELECT id FROM datacenters WHERE id = ?').get(dcId);
+      if (!dc) {
+        return res.status(404).json({ error: 'Opgegeven datacenter niet gevonden.' });
+      }
+
+      db.prepare(`
+        UPDATE halls
+        SET datacenter_id = ?, name = ?, code = ?, floor = ?, updated_at = datetime('now')
+        WHERE id = ?
+      `).run(dcId, name, code, floor, id);
+
+      const updated = db
+        .prepare(`
+          SELECT h.*, d.name AS datacenter_name, d.code AS datacenter_code
+          FROM halls h
+          INNER JOIN datacenters d ON d.id = h.datacenter_id
+          WHERE h.id = ?
+        `)
+        .get(id);
+
+      return res.json({ hall: updated });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);
+
+hallsRouter.delete(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig zaal-ID.' });
+      }
+
+      const db = getDb();
+      const result = db.prepare('DELETE FROM halls WHERE id = ?').run(id);
+      if (result.changes === 0) {
+        return res.status(404).json({ error: 'Zaal niet gevonden.' });
+      }
+
+      return res.json({ message: 'Zaal verwijderd.' });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);
+
+// ============================================================================
+// SERVER ROOMS / SERVERRUIMTES (/api/server-rooms)
+// ============================================================================
+
+const SERVER_ROOM_SELECT = `
+  SELECT sr.*,
+         h.name AS hall_name, h.code AS hall_code, h.floor AS hall_floor,
+         d.id AS datacenter_id, d.name AS datacenter_name, d.code AS datacenter_code, d.city AS datacenter_city,
+         c.name AS company_name
+  FROM server_rooms sr
+  INNER JOIN halls h ON h.id = sr.hall_id
+  INNER JOIN datacenters d ON d.id = h.datacenter_id
+  LEFT JOIN companies c ON c.id = sr.company_id
+`;
+
+serverRoomsRouter.get(
+  '/',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN, ROLES.CLIENT),
+  (req, res, next) => {
+    try {
+      const db = getDb();
+      const conditions = [];
+      const params = [];
+
+      // Harde data-isolatie voor CLIENT: ziet uitsluitend serverruimtes van eigen company
+      if (req.user.role === ROLES.CLIENT) {
+        conditions.push('sr.company_id = ?');
+        params.push(req.user.company_id);
+      } else if (req.query.company_id !== undefined) {
+        if (req.query.company_id === 'null' || req.query.company_id === '') {
+          conditions.push('sr.company_id IS NULL');
+        } else {
+          const companyId = parsePositiveInt(req.query.company_id);
+          if (!companyId) {
+            return res.status(400).json({ error: 'Ongeldige company_id parameter.' });
+          }
+          conditions.push('sr.company_id = ?');
+          params.push(companyId);
+        }
+      }
+
+      if (req.query.hall_id !== undefined) {
+        const hallId = parsePositiveInt(req.query.hall_id);
+        if (!hallId) {
+          return res.status(400).json({ error: 'Ongeldige hall_id parameter.' });
+        }
+        conditions.push('sr.hall_id = ?');
+        params.push(hallId);
+      }
+
+      if (req.query.datacenter_id !== undefined) {
+        const dcId = parsePositiveInt(req.query.datacenter_id);
+        if (!dcId) {
+          return res.status(400).json({ error: 'Ongeldige datacenter_id parameter.' });
+        }
+        conditions.push('h.datacenter_id = ?');
+        params.push(dcId);
+      }
+
+      const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const rows = db
+        .prepare(`${SERVER_ROOM_SELECT} ${whereClause} ORDER BY d.code, h.code, sr.code`)
+        .all(...params);
+
+      return res.json({ server_rooms: rows });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+serverRoomsRouter.get(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN, ROLES.CLIENT),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig serverruimte-ID.' });
+      }
+
+      const db = getDb();
+      const room = db.prepare(`${SERVER_ROOM_SELECT} WHERE sr.id = ?`).get(id);
+      if (!room) {
+        return res.status(404).json({ error: 'Serverruimte niet gevonden.' });
+      }
+
+      if (req.user.role === ROLES.CLIENT && room.company_id !== req.user.company_id) {
+        return res.status(403).json({
+          error: 'Geen toegang tot serverruimtes van een ander bedrijf.',
+        });
+      }
+
+      return res.json({ server_room: room });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+serverRoomsRouter.post(
+  '/',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN),
+  (req, res, next) => {
+    try {
+      const { hall_id, company_id, name, code, description } = req.body ?? {};
+      const hallId = parsePositiveInt(hall_id);
+
+      if (!hallId || !name?.trim() || !code?.trim()) {
+        return res.status(400).json({
+          error: 'Velden hall_id, name en code zijn verplicht.',
+        });
+      }
+
+      const db = getDb();
+      const hall = db.prepare('SELECT id FROM halls WHERE id = ?').get(hallId);
+      if (!hall) {
+        return res.status(404).json({ error: 'Opgegeven zaal niet gevonden.' });
+      }
+
+      let resolvedCompanyId = null;
+      if (company_id !== undefined && company_id !== null && company_id !== '') {
+        resolvedCompanyId = parsePositiveInt(company_id);
+        if (!resolvedCompanyId) {
+          return res.status(400).json({ error: 'Ongeldig company_id.' });
+        }
+        const company = db
+          .prepare('SELECT id FROM companies WHERE id = ?')
+          .get(resolvedCompanyId);
+        if (!company) {
+          return res.status(404).json({ error: 'Opgegeven company niet gevonden.' });
+        }
+      }
+
+      const result = db
+        .prepare(`
+          INSERT INTO server_rooms (hall_id, company_id, name, code, description)
+          VALUES (?, ?, ?, ?, ?)
+        `)
+        .run(
+          hallId,
+          resolvedCompanyId,
+          name.trim(),
+          code.trim().toUpperCase(),
+          description ? String(description).trim() : null
+        );
+
+      const created = db
+        .prepare(`${SERVER_ROOM_SELECT} WHERE sr.id = ?`)
+        .get(Number(result.lastInsertRowid));
+
+      return res.status(201).json({ server_room: created });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);
+
+serverRoomsRouter.put(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig serverruimte-ID.' });
+      }
+
+      const db = getDb();
+      const existing = db.prepare('SELECT * FROM server_rooms WHERE id = ?').get(id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Serverruimte niet gevonden.' });
+      }
+
+      const hallId =
+        req.body?.hall_id !== undefined ? parsePositiveInt(req.body.hall_id) : existing.hall_id;
+      const name = req.body?.name !== undefined ? String(req.body.name).trim() : existing.name;
+      const code =
+        req.body?.code !== undefined
+          ? String(req.body.code).trim().toUpperCase()
+          : existing.code;
+      const description =
+        req.body?.description !== undefined
+          ? req.body.description
+            ? String(req.body.description).trim()
+            : null
+          : existing.description;
+
+      let companyId = existing.company_id;
+      if (req.body?.company_id !== undefined) {
+        if (req.body.company_id === null || req.body.company_id === '') {
+          companyId = null;
+        } else {
+          companyId = parsePositiveInt(req.body.company_id);
+          if (!companyId) {
+            return res.status(400).json({ error: 'Ongeldig company_id.' });
+          }
+          const company = db.prepare('SELECT id FROM companies WHERE id = ?').get(companyId);
+          if (!company) {
+            return res.status(404).json({ error: 'Opgegeven company niet gevonden.' });
+          }
+        }
+      }
+
+      if (!hallId || !name || !code) {
+        return res.status(400).json({
+          error: 'Velden hall_id, name en code moeten geldig zijn.',
+        });
+      }
+
+      const hall = db.prepare('SELECT id FROM halls WHERE id = ?').get(hallId);
+      if (!hall) {
+        return res.status(404).json({ error: 'Opgegeven zaal niet gevonden.' });
+      }
+
+      db.exec('BEGIN');
+      try {
+        db.prepare(`
+          UPDATE server_rooms
+          SET hall_id = ?, company_id = ?, name = ?, code = ?, description = ?, updated_at = datetime('now')
+          WHERE id = ?
+        `).run(hallId, companyId, name, code, description, id);
+
+        // Als de company van een serverruimte wijzigt, verwijder oude badgetoewijzingen van een ander bedrijf
+        if (companyId !== existing.company_id) {
+          if (companyId === null) {
+            db.prepare('DELETE FROM badge_server_rooms WHERE server_room_id = ?').run(id);
+          } else {
+            db.prepare(`
+              DELETE FROM badge_server_rooms
+              WHERE server_room_id = ?
+                AND badge_id IN (
+                  SELECT b.id FROM badges b
+                  INNER JOIN users u ON u.id = b.user_id
+                  WHERE u.company_id != ?
+                )
+            `).run(id, companyId);
+          }
+        }
+        db.exec('COMMIT');
+      } catch (txErr) {
+        db.exec('ROLLBACK');
+        throw txErr;
+      }
+
+      const updated = db.prepare(`${SERVER_ROOM_SELECT} WHERE sr.id = ?`).get(id);
+      return res.json({ server_room: updated });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);
+
+serverRoomsRouter.delete(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig serverruimte-ID.' });
+      }
+
+      const db = getDb();
+      const result = db.prepare('DELETE FROM server_rooms WHERE id = ?').run(id);
+      if (result.changes === 0) {
+        return res.status(404).json({ error: 'Serverruimte niet gevonden.' });
+      }
+
+      return res.json({ message: 'Serverruimte verwijderd.' });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);

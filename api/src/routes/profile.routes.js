@@ -1,0 +1,129 @@
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import { getDb } from '../db/database.js';
+import { authenticateToken, ROLES } from '../middleware/auth.js';
+import { getBadgeOwnerById, handleSqliteError } from '../utils/badge.helpers.js';
+
+const router = express.Router();
+
+const FORBIDDEN_SELF_FIELDS = [
+  'role',
+  'company_id',
+  'is_active',
+  'badge',
+  'badge_code',
+  'badge_type',
+  'status',
+  'valid_from',
+  'valid_until',
+  'server_room_ids',
+];
+
+// GET /api/profile
+// Geeft eigen profiel terug; voor BADGEOWNER inclusief eigen badge & toegewezen serverruimtes (read-only)
+router.get('/', authenticateToken, (req, res, next) => {
+  try {
+    const db = getDb();
+
+    if (req.user.role === ROLES.BADGEOWNER) {
+      const profile = getBadgeOwnerById(db, req.user.id);
+      if (!profile) {
+        return res.status(404).json({ error: 'Profiel niet gevonden.' });
+      }
+      return res.json({ profile });
+    }
+
+    return res.json({ profile: req.user });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// PUT /api/profile
+// Badgeowners (en overige ingelogde gebruikers) mogen uitsluitend hun eigen persoonlijke gegevens aanpassen
+router.put('/', authenticateToken, async (req, res, next) => {
+  try {
+    const body = req.body ?? {};
+
+    const attemptedForbidden = FORBIDDEN_SELF_FIELDS.filter((field) =>
+      Object.prototype.hasOwnProperty.call(body, field)
+    );
+    if (attemptedForbidden.length > 0) {
+      return res.status(403).json({
+        error: `Niet toegestaan om deze velden zelf te wijzigen: ${attemptedForbidden.join(', ')}.`,
+      });
+    }
+
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Gebruiker niet gevonden.' });
+    }
+
+    const firstName =
+      body.first_name !== undefined ? String(body.first_name).trim() : existing.first_name;
+    const lastName =
+      body.last_name !== undefined ? String(body.last_name).trim() : existing.last_name;
+    const email =
+      body.email !== undefined ? String(body.email).trim().toLowerCase() : existing.email;
+    const phone =
+      body.phone !== undefined
+        ? body.phone
+          ? String(body.phone).trim()
+          : null
+        : existing.phone;
+
+    if (!firstName || !lastName || !email) {
+      return res.status(400).json({
+        error: 'Velden first_name, last_name en email mogen niet leeg zijn.',
+      });
+    }
+
+    let passwordHash = existing.password_hash;
+    if (body.new_password !== undefined && body.new_password !== '') {
+      if (typeof body.current_password !== 'string' || !body.current_password) {
+        return res.status(400).json({
+          error: 'current_password is verplicht bij het wijzigen van het wachtwoord.',
+        });
+      }
+      const matches = await bcrypt.compare(body.current_password, existing.password_hash);
+      if (!matches) {
+        return res.status(400).json({ error: 'Huidig wachtwoord is onjuist.' });
+      }
+      if (typeof body.new_password !== 'string' || body.new_password.length < 6) {
+        return res.status(400).json({
+          error: 'Nieuw wachtwoord moet minimaal 6 tekens bevatten.',
+        });
+      }
+      passwordHash = await bcrypt.hash(body.new_password, 10);
+    }
+
+    db.prepare(`
+      UPDATE users
+      SET first_name = ?, last_name = ?, email = ?, phone = ?, password_hash = ?,
+          updated_at = datetime('now')
+      WHERE id = ?
+    `).run(firstName, lastName, email, phone, passwordHash, req.user.id);
+
+    if (req.user.role === ROLES.BADGEOWNER) {
+      const profile = getBadgeOwnerById(db, req.user.id);
+      return res.json({ profile });
+    }
+
+    const updated = db
+      .prepare(`
+        SELECT u.id, u.email, u.role, u.first_name, u.last_name, u.phone,
+               u.company_id, c.name AS company_name
+        FROM users u
+        LEFT JOIN companies c ON c.id = u.company_id
+        WHERE u.id = ?
+      `)
+      .get(req.user.id);
+
+    return res.json({ profile: updated });
+  } catch (err) {
+    return handleSqliteError(err, res, next);
+  }
+});
+
+export default router;
