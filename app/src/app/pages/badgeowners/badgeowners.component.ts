@@ -377,7 +377,7 @@ function toLocalDateTimeInput(iso: string | null | undefined): string {
             </div>
 
             <div style="margin-top: 1.25rem;">
-              <label style="font-size: 0.85rem; font-weight: 600; color: var(--space-indigo);">
+              <label style="font-size: 0.85rem; font-weight: 600; color: var(--text-strong);">
                 Toegewezen serverruimtes (alleen ruimtes van gekozen bedrijf)
               </label>
               @if (availableRoomsForForm().length === 0) {

@@ -2,6 +2,7 @@ import { Component, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { UserRole } from '../core/models';
 import { AuthService } from '../core/services/auth.service';
+import { ThemeService } from '../core/services/theme.service';
 
 interface NavItem {
   label: string;
@@ -64,6 +65,32 @@ const NAV_ITEMS: NavItem[] = [
         </nav>
 
         <div class="sidebar-footer">
+          <button
+            type="button"
+            class="theme-toggle"
+            (click)="theme.toggle()"
+            [attr.aria-pressed]="theme.isDark()"
+            [title]="theme.isDark() ? 'Schakel naar Light mode' : 'Schakel naar Dark mode'"
+          >
+            <span class="theme-toggle-label">
+              @if (theme.isDark()) {
+                <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+                <span>Dark mode</span>
+              } @else {
+                <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+                <span>Light mode</span>
+              }
+            </span>
+            <span class="toggle-track" [class.dark]="theme.isDark()">
+              <span class="toggle-thumb"></span>
+            </span>
+          </button>
+
           @if (auth.currentUser(); as user) {
             <div class="user-summary">
               <div class="user-name">{{ user.first_name }} {{ user.last_name }}</div>
@@ -92,10 +119,7 @@ const NAV_ITEMS: NavItem[] = [
     }
 
     .sidebar {
-      background:
-        radial-gradient(circle at 10% 0%, rgba(198, 15, 123, 0.28) 0%, transparent 42%),
-        radial-gradient(circle at 100% 95%, rgba(190, 233, 232, 0.16) 0%, transparent 45%),
-        linear-gradient(180deg, var(--space-indigo) 0%, #221d3b 100%);
+      background: var(--sidebar-bg);
       color: #f8f7fc;
       display: flex;
       flex-direction: column;
@@ -187,6 +211,78 @@ const NAV_ITEMS: NavItem[] = [
       gap: 0.75rem;
     }
 
+    .theme-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      padding: 0.55rem 0.75rem;
+      border-radius: 10px;
+      border: 1px solid rgba(190, 233, 232, 0.24);
+      background: rgba(190, 233, 232, 0.08);
+      color: #eef0fa;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition:
+        background-color 0.18s ease,
+        border-color 0.18s ease,
+        transform 0.14s ease;
+    }
+
+    .theme-toggle:hover {
+      background: rgba(190, 233, 232, 0.16);
+      border-color: rgba(190, 233, 232, 0.45);
+    }
+
+    .theme-toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .theme-icon {
+      width: 16px;
+      height: 16px;
+      color: var(--frozen-water);
+      flex-shrink: 0;
+    }
+
+    .toggle-track {
+      position: relative;
+      width: 38px;
+      height: 21px;
+      border-radius: 999px;
+      background: rgba(250, 212, 216, 0.28);
+      border: 1px solid rgba(250, 212, 216, 0.4);
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+      flex-shrink: 0;
+    }
+
+    .toggle-track.dark {
+      background: var(--gradient-primary);
+      border-color: rgba(250, 212, 216, 0.5);
+    }
+
+    .toggle-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 15px;
+      height: 15px;
+      border-radius: 999px;
+      background: #ffffff;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+      transition: transform 0.2s ease;
+    }
+
+    .toggle-track.dark .toggle-thumb {
+      transform: translateX(17px);
+      background: var(--frozen-water);
+    }
+
     .user-name {
       font-weight: 600;
       font-size: 0.92rem;
@@ -262,6 +358,7 @@ const NAV_ITEMS: NavItem[] = [
 })
 export class ShellComponent {
   readonly auth = inject(AuthService);
+  readonly theme = inject(ThemeService);
 
   readonly visibleNavItems = computed(() => {
     const role = this.auth.role();
