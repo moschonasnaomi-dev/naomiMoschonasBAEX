@@ -11,6 +11,7 @@ import {
 import { ApiError } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { DatacenterApiService } from '../../core/services/datacenter-api.service';
+import { buildCsvContent, triggerCsvDownload } from '../../core/utils/csv.util';
 
 function toLocalDateTimeInput(iso: string | null | undefined): string {
   if (!iso) return '';
@@ -37,7 +38,15 @@ function toLocalDateTimeInput(iso: string | null | undefined): string {
           }
         </p>
       </div>
-      <div style="display: flex; gap: 0.6rem;">
+      <div style="display: flex; flex-wrap: wrap; gap: 0.6rem;">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          (click)="exportBadgeOwnersCsv()"
+          [disabled]="filteredBadgeOwners().length === 0"
+        >
+          Exporteer CSV ({{ filteredBadgeOwners().length }})
+        </button>
         <button type="button" class="btn btn-secondary" (click)="loadAll()" [disabled]="loading()">
           {{ loading() ? 'Laden...' : 'Vernieuwen' }}
         </button>
@@ -190,6 +199,23 @@ function toLocalDateTimeInput(iso: string | null | undefined): string {
                     >
                       Bewerken
                     </button>
+                    @if (bo.badge?.status === 'ACTIVE') {
+                      <button
+                        type="button"
+                        class="btn btn-danger btn-sm"
+                        (click)="quickToggleRevoke(bo, 'REVOKED')"
+                      >
+                        Intrekken
+                      </button>
+                    } @else if (bo.badge) {
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        (click)="quickToggleRevoke(bo, 'ACTIVE')"
+                      >
+                        Heractiveren
+                      </button>
+                    }
                     <button
                       type="button"
                       class="btn btn-danger btn-sm"
@@ -846,6 +872,63 @@ export class BadgeownersComponent implements OnInit {
     } finally {
       this.saving.set(false);
     }
+  }
+
+  async quickToggleRevoke(bo: BadgeOwner, targetStatus: BadgeStatus): Promise<void> {
+    const label = targetStatus === 'REVOKED' ? 'direct intrekken (REVOKED)' : 'opnieuw activeren (ACTIVE)';
+    if (!confirm(`Badge ${bo.badge?.badge_code ?? ''} van "${bo.first_name} ${bo.last_name}" ${label}?`)) {
+      return;
+    }
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+    try {
+      await this.api.updateBadgeOwner(bo.id, { status: targetStatus });
+      this.successMessage.set(
+        targetStatus === 'REVOKED'
+          ? `Badge ${bo.badge?.badge_code ?? ''} is direct ingetrokken.`
+          : `Badge ${bo.badge?.badge_code ?? ''} is opnieuw geactiveerd.`
+      );
+      await this.loadAll();
+    } catch (err) {
+      this.errorMessage.set(err instanceof ApiError ? err.message : 'Status wijzigen mislukt.');
+    }
+  }
+
+  exportBadgeOwnersCsv(): void {
+    const rows = this.filteredBadgeOwners().map((bo) => [
+      `${bo.first_name} ${bo.last_name}`,
+      bo.email,
+      bo.phone ?? '',
+      bo.company_name ?? '',
+      bo.badge?.badge_code ?? '',
+      bo.badge?.badge_type ?? '',
+      bo.badge?.effective_status ?? '',
+      bo.is_active ? 'Actief' : 'Inactief',
+      bo.badge?.valid_from ?? '',
+      bo.badge?.valid_until ?? 'Onbeperkt',
+      bo.server_rooms.map((r) => r.code).join('; '),
+    ]);
+
+    const csv = buildCsvContent(
+      [
+        'Naam',
+        'E-mailadres',
+        'Telefoon',
+        'Company',
+        'Badge-code',
+        'Type',
+        'Effectieve status',
+        'Accountstatus',
+        'Geldig vanaf',
+        'Geldig tot',
+        'Toegewezen serverruimtes',
+      ],
+      rows
+    );
+
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    triggerCsvDownload(csv, `badgeowners-${dateStamp}.csv`);
+    this.successMessage.set(`${rows.length} badgeowners geëxporteerd naar CSV.`);
   }
 
   async deleteBadgeOwner(bo: BadgeOwner): Promise<void> {
