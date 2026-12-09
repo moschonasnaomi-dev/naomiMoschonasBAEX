@@ -281,3 +281,54 @@ export interface ScannerAnalytics {
   expiring_badges: ExpiringBadge[];
   datacenter_occupancy: DatacenterOccupancy[];
 }
+
+export type AuditAction =
+  | 'CREATE'
+  | 'UPDATE'
+  | 'DELETE'
+  | 'REVOKE_BADGE'
+  | 'EXTEND_BADGE'
+  | 'ASSIGN_ROOMS'
+  | 'UPDATE_PROFILE';
+
+export type AuditEntityType =
+  | 'BADGEOWNER'
+  | 'USER'
+  | 'COMPANY'
+  | 'DATACENTER'
+  | 'HALL'
+  | 'SERVER_ROOM'
+  | 'PROFILE';
+
+export interface AuditLog {
+  id: number;
+  actor_id: number | null;
+  actor_email: string;
+  actor_role: UserRole | 'SYSTEM';
+  actor_name: string | null;
+  action: AuditAction;
+  entity_type: AuditEntityType;
+  entity_id: number | null;
+  entity_label: string | null;
+  summary: string;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface AuditLogsPage {
+  logs: AuditLog[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AuditLogFilters {
+  limit?: number;
+  offset?: number;
+  action?: AuditAction | '';
+  entity_type?: AuditEntityType | '';
+  actor_role?: UserRole | 'SYSTEM' | '';
+  search?: string;
+  from?: string;
+  to?: string;
+}

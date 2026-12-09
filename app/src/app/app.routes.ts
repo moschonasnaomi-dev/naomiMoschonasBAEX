@@ -13,6 +13,7 @@
 import { Routes } from '@angular/router';
 import { authGuard, defaultRouteGuard, guestGuard, roleGuard } from './core/guards/auth.guard';
 import { ShellComponent } from './layout/shell.component';
+import { AuditComponent } from './pages/audit/audit.component';
 import { BadgeownersComponent } from './pages/badgeowners/badgeowners.component';
 import { CompaniesComponent } from './pages/companies/companies.component';
 import { DashboardComponent } from './pages/dashboard/dashboard.component';
@@ -61,6 +62,11 @@ export const routes: Routes = [
       {
         path: 'scanner',
         component: ScannerComponent,
+        canActivate: [roleGuard('SUPERADMIN', 'SECURITY')],
+      },
+      {
+        path: 'audit',
+        component: AuditComponent,
         canActivate: [roleGuard('SUPERADMIN', 'SECURITY')],
       },
       {

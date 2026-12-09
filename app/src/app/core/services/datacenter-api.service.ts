@@ -10,6 +10,8 @@ import {
   AccessLog,
   AccessLogFilters,
   AccessLogsPage,
+  AuditLogFilters,
+  AuditLogsPage,
   AuthUser,
   BadgeOwner,
   BadgeStatus,
@@ -332,6 +334,37 @@ export class DatacenterApiService {
 
   async getScannerAnalytics(): Promise<ScannerAnalytics> {
     return this.api.get<ScannerAnalytics>('/scanners/analytics');
+  }
+
+  // Admin Audit Trail (read-only)
+  async getAuditLogsPage(filters: AuditLogFilters = {}): Promise<AuditLogsPage> {
+    const query = this.buildAuditLogQuery(filters);
+    return this.api.get<AuditLogsPage>(`/audit-logs${query}`);
+  }
+
+  async exportAuditLogsCsv(
+    filters: AuditLogFilters = {}
+  ): Promise<{ content: string; filename: string | null }> {
+    const query = this.buildAuditLogQuery({
+      ...filters,
+      limit: undefined,
+      offset: undefined,
+    });
+    return this.api.downloadText(`/audit-logs/export${query}`);
+  }
+
+  private buildAuditLogQuery(filters: AuditLogFilters): string {
+    const params = new URLSearchParams();
+    if (filters.limit !== undefined) params.set('limit', String(filters.limit));
+    if (filters.offset !== undefined) params.set('offset', String(filters.offset));
+    if (filters.action) params.set('action', filters.action);
+    if (filters.entity_type) params.set('entity_type', filters.entity_type);
+    if (filters.actor_role) params.set('actor_role', filters.actor_role);
+    if (filters.search?.trim()) params.set('search', filters.search.trim());
+    if (filters.from?.trim()) params.set('from', filters.from.trim());
+    if (filters.to?.trim()) params.set('to', filters.to.trim());
+    const qs = params.toString();
+    return qs ? `?${qs}` : '';
   }
 
   private buildAccessLogQuery(filters: AccessLogFilters): string {
