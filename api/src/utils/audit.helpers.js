@@ -8,6 +8,7 @@
  * achteraf kan worden gemanipuleerd.
  */
 
+/** Vaste catalogus van audit-acties zodat backend, frontend-badges en filters altijd overeenkomen. */
 export const AUDIT_ACTIONS = Object.freeze({
   CREATE: 'CREATE',
   UPDATE: 'UPDATE',
@@ -18,6 +19,7 @@ export const AUDIT_ACTIONS = Object.freeze({
   UPDATE_PROFILE: 'UPDATE_PROFILE',
 });
 
+/** Vaste lijst van domeinobjecten waarover beheermutaties worden vastgelegd. */
 export const AUDIT_ENTITIES = Object.freeze({
   BADGEOWNER: 'BADGEOWNER',
   USER: 'USER',
@@ -45,6 +47,8 @@ export function recordAuditLog(
     createdAt = null,
   }
 ) {
+  // Bewaar e-mailadres en rol als onveranderlijke snapshot zodat het spoor leesbaar blijft
+  // zelfs als het gebruikersaccount later wordt verwijderd (actor_id wordt dan NULL via ON DELETE SET NULL)
   const actorId = actor?.id ?? null;
   const actorEmail = actor?.email ?? 'systeem@datacenter.local';
   const actorRole = actor?.role ?? 'SYSTEM';

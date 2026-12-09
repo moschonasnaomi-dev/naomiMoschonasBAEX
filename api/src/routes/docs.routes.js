@@ -10,15 +10,16 @@ import { buildOpenApiSpec } from '../docs/openapi.js';
 
 const router = express.Router();
 
-// GET /api/openapi.json
+// GET /api/openapi.json — levert de actuele OpenAPI 3.0.3-specificatie als JSON
 router.get('/openapi.json', (req, res) => {
+  // Bouw de server-URL dynamisch op basis van de huidige host (bijv. http://localhost:3000/api)
   const host = req.get('host');
   const serverUrl = host ? `${req.protocol}://${host}/api` : '/api';
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   return res.json(buildOpenApiSpec(serverUrl));
 });
 
-// GET /api/docs
+// GET /api/docs — serveert de zelfstandige, offline-werkende interactieve API Explorer
 router.get('/docs', (_req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.send(RENDER_DOCS_HTML);
@@ -282,6 +283,7 @@ const RENDER_DOCS_HTML = `<!doctype html>
     let openApiSpec = null;
     let activeTag = 'ALL';
 
+    // Lost lokale $ref-verwijzingen (#/components/schemas/...) op uit het OpenAPI-document
     function resolveRef(schema) {
       if (!schema) return null;
       if (schema.$ref && schema.$ref.startsWith('#/components/schemas/')) {
@@ -291,6 +293,7 @@ const RENDER_DOCS_HTML = `<!doctype html>
       return schema;
     }
 
+    // Genereert automatisch een voorbeeld JSON-body uit het OpenAPI-schema voor het invulveld
     function buildExampleFromSchema(schema) {
       const resolved = resolveRef(schema);
       if (!resolved) return {};
@@ -309,6 +312,7 @@ const RENDER_DOCS_HTML = `<!doctype html>
       return {};
     }
 
+    // Escapet HTML-tekens om XSS te voorkomen bij het dynamisch opbouwen van de endpoint-lijst
     function escapeHtml(str) {
       return String(str)
         .replace(/&/g, '&amp;')
@@ -317,6 +321,7 @@ const RENDER_DOCS_HTML = `<!doctype html>
         .replace(/"/g, '&quot;');
     }
 
+    // Logt via POST /api/auth/login in met een gekozen seed-account en vult het ontvangen JWT in
     async function doQuickLogin() {
       const email = document.getElementById('quickRole').value;
       const password = document.getElementById('quickPassword').value;
@@ -433,6 +438,7 @@ const RENDER_DOCS_HTML = `<!doctype html>
       });
     }
 
+    // Voert een live HTTP-request uit tegen de echte API met path-/query-params, body en auth-headers
     async function executeOp(opId) {
       const el = document.getElementById(opId);
       const method = el.dataset.method;

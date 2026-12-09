@@ -508,6 +508,8 @@ router.put(
       }
 
       const updated = getBadgeOwnerById(db, id);
+      // Classificeer de audit-actie specifieker dan 'UPDATE' bij intrekken (Noodstop) of verlengen,
+      // en schrijf pas ná COMMIT weg zodat mislukte transacties nooit in het auditlogboek belanden
       const isRevokedNow = existingBadge.status !== 'REVOKED' && badgeStatus === 'REVOKED';
       const isExtendedNow =
         badgeType === 'TEMPORARY' &&
