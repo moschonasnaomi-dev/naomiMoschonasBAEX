@@ -1,7 +1,13 @@
 import express from 'express';
 import { getDb } from '../db/database.js';
 import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js';
-import { parsePositiveInt, handleSqliteError } from '../utils/badge.helpers.js';
+import {
+  parsePositiveInt,
+  isValidEmail,
+  parseRequiredString,
+  parseOptionalString,
+  handleSqliteError,
+} from '../utils/badge.helpers.js';
 
 const router = express.Router();
 
@@ -82,10 +88,23 @@ router.post(
   authorizeRoles(ROLES.SUPERADMIN),
   (req, res, next) => {
     try {
-      const { name, contact_email, phone, address } = req.body ?? {};
-      if (!name?.trim() || !contact_email?.trim()) {
+      const name = parseRequiredString(req.body?.name);
+      const contactEmail = parseRequiredString(req.body?.contact_email)?.toLowerCase() ?? null;
+      const parsedPhone = parseOptionalString(req.body?.phone);
+      const parsedAddress = parseOptionalString(req.body?.address);
+      if (!name || !contactEmail) {
         return res.status(400).json({
           error: 'Velden name en contact_email zijn verplicht.',
+        });
+      }
+      if (!isValidEmail(contactEmail)) {
+        return res.status(400).json({
+          error: 'Ongeldig contact_email formaat.',
+        });
+      }
+      if (!parsedPhone.valid || !parsedAddress.valid) {
+        return res.status(400).json({
+          error: 'Velden phone en address moeten geldige tekst zijn.',
         });
       }
 
@@ -95,12 +114,7 @@ router.post(
           INSERT INTO companies (name, contact_email, phone, address)
           VALUES (?, ?, ?, ?)
         `)
-        .run(
-          name.trim(),
-          contact_email.trim().toLowerCase(),
-          phone ? String(phone).trim() : null,
-          address ? String(address).trim() : null
-        );
+        .run(name, contactEmail, parsedPhone.value, parsedAddress.value);
 
       const created = db
         .prepare('SELECT * FROM companies WHERE id = ?')
@@ -131,27 +145,37 @@ router.put(
         return res.status(404).json({ error: 'Company niet gevonden.' });
       }
 
-      const name = req.body?.name !== undefined ? String(req.body.name).trim() : existing.name;
+      const name =
+        req.body?.name !== undefined ? parseRequiredString(req.body.name) : existing.name;
       const contactEmail =
         req.body?.contact_email !== undefined
-          ? String(req.body.contact_email).trim().toLowerCase()
+          ? (parseRequiredString(req.body.contact_email)?.toLowerCase() ?? null)
           : existing.contact_email;
-      const phone =
-        req.body?.phone !== undefined
-          ? req.body.phone
-            ? String(req.body.phone).trim()
-            : null
-          : existing.phone;
-      const address =
-        req.body?.address !== undefined
-          ? req.body.address
-            ? String(req.body.address).trim()
-            : null
-          : existing.address;
+      let phone = existing.phone;
+      if (req.body?.phone !== undefined) {
+        const parsedPhone = parseOptionalString(req.body.phone);
+        if (!parsedPhone.valid) {
+          return res.status(400).json({ error: 'Veld phone moet een geldige tekst zijn.' });
+        }
+        phone = parsedPhone.value;
+      }
+      let address = existing.address;
+      if (req.body?.address !== undefined) {
+        const parsedAddress = parseOptionalString(req.body.address);
+        if (!parsedAddress.valid) {
+          return res.status(400).json({ error: 'Veld address moet een geldige tekst zijn.' });
+        }
+        address = parsedAddress.value;
+      }
 
       if (!name || !contactEmail) {
         return res.status(400).json({
           error: 'Velden name en contact_email mogen niet leeg zijn.',
+        });
+      }
+      if (!isValidEmail(contactEmail)) {
+        return res.status(400).json({
+          error: 'Ongeldig contact_email formaat.',
         });
       }
 
