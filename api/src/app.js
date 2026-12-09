@@ -142,13 +142,23 @@ app.use((err, _req, res, _next) => {
     });
   }
 
+  // Vertaal ongeldige JSON-syntax in de request body naar een nette Nederlandse 400-fout
+  if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err?.status === 400)) {
+    return res.status(400).json({
+      error: 'Ongeldige JSON in de request body.',
+    });
+  }
+
   const status = err.status || 500;
-  // Log alleen echte serverfouten (5xx) in de console; 4xx-fouten zijn normale client-fouten
+  // Log echte serverfouten (5xx) intern, maar lek nooit technische foutdetails (SQL/paden) naar de client
   if (status >= 500) {
     console.error('Onverwachte fout:', err);
+    return res.status(status).json({
+      error: 'Interne serverfout.',
+    });
   }
   return res.status(status).json({
-    error: err.message || 'Interne serverfout.',
+    error: err.message || 'Ongeldig verzoek.',
   });
 });
 

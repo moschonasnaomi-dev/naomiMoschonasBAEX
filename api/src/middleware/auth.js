@@ -54,6 +54,12 @@ export function authenticateToken(req, res, next) {
     });
   }
 
+  // Hergebruik het al geverifieerde gebruikersobject als de pre-route SECURITY-guard
+  // dit exacte Authorization-header al in dit request heeft gevalideerd (voorkomt dubbele DB-query)
+  if (req.user && req._verifiedAuthHeader === authHeader) {
+    return next();
+  }
+
   // Strip het voorvoegsel "Bearer " (7 tekens) om het kale JWT over te houden
   const token = authHeader.slice(7).trim();
 
@@ -64,8 +70,8 @@ export function authenticateToken(req, res, next) {
   }
 
   try {
-    // Controleert handtekening met env.jwtSecret én vervaldatum (`exp`)
-    const payload = jwt.verify(token, env.jwtSecret);
+    // Controleert handtekening met env.jwtSecret, algoritme (HS256) én vervaldatum (`exp`)
+    const payload = jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] });
     const userId = Number(payload.sub);
 
     if (!Number.isInteger(userId)) {
@@ -103,6 +109,7 @@ export function authenticateToken(req, res, next) {
       company_id: user.company_id,
       company_name: user.company_name,
     };
+    req._verifiedAuthHeader = authHeader;
 
     return next();
   } catch (err) {
@@ -145,9 +152,11 @@ export function authenticateScannerOrRoles(...allowedRoles) {
     const apiKey = req.headers['x-scanner-api-key'];
     if (typeof apiKey === 'string' && apiKey.trim() !== '') {
       if (timingSafeSecretEqual(apiKey.trim(), env.scannerApiKey)) {
+        req.scannerKeyRateLimit?.reset();
         req.scannerAuth = { type: 'API_KEY' };
         return next();
       }
+      req.scannerKeyRateLimit?.recordFailure();
       return res.status(401).json({ error: 'Ongeldige scanner API-sleutel.' });
     }
 
