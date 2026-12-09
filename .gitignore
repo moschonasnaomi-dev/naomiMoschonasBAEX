@@ -1,0 +1,7 @@
+node_modules/
+.env
+api/data/*.sqlite
+api/data/*.sqlite-wal
+api/data/*.sqlite-shm
+.angular/
+dist/
