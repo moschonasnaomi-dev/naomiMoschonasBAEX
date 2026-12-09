@@ -12,6 +12,45 @@ en een Angular frontend in `app/`.
 - **Entry Point Scanner, geavanceerde log-filters & CSV Compliance Export:** live scanner-verificatie (JWT of fysieke `x-scanner-api-key`), server-side logfilters (`search`, `badge_code`, `granted`, `server_room_id`, `from`, `to`), paginatie en Excel-veilige UTF-8 CSV-export (met formula-injection beveiliging) op zowel toegangslogs als badgeowners.
 - **UX & toegankelijkheid:** Dark / Light mode toggle in de sidebar (indigo/rose/mint thema met `localStorage`-persistentie), automatische uitlog + melding bij verlopen JWT (`401`), eigen bevestigingsmodals & auto-dismissing toast-notificaties, en volledige `Escape`-toets & ARIA-ondersteuning op alle modals.
 
+## Tech stack & projectstructuur
+
+- **Backend (`api/`):** Node.js 22 LTS (ESM), Express 5, ingebouwde `node:sqlite` (WAL-mode + `PRAGMA foreign_keys = ON`), `bcryptjs` voor wachtwoordhashes en `jsonwebtoken` voor stateless JWT-authenticatie.
+- **Frontend (`app/`):** Angular 22 (standalone components, geen NgModules), TypeScript, Angular Signals voor state management en native `fetch()` met `async/await` (geen RxJS in eigen applicatiecode).
+- **Documentatie in code:** alle bronbestanden in `api/src/` en `app/src/app/` zijn voorzien van Nederlandstalige codecomments die verantwoordelijkheden, RBAC-/beveiligingsregels en datastromen toelichten.
+
+```text
+.
+├── api/
+│   ├── src/
+│   │   ├── app.js                  # Express-pipeline: security headers, CORS, 100 KB limiet, pre-route SECURITY-guard
+│   │   ├── server.js               # Startpunt van de HTTP-server (gescheiden van app.js voor tests)
+│   │   ├── config/env.js           # .env-configuratie met fail-fast controle in productie
+│   │   ├── db/                     # database.js (SQLite singleton), schema.sql (constraints/indexen), seed.js
+│   │   ├── middleware/             # auth.js (JWT, RBAC, timingSafeEqual API-key) & rate-limit.js (429)
+│   │   ├── routes/                 # REST-routes per domein (auth, locations, companies, users, badgeowners, profile, scanners)
+│   │   ├── utils/badge.helpers.js  # Validatie, effectieve badgestatus, tenant-veilige ruimtekoppelingen & SQLite-foutvertaling
+│   │   └── tests/api.test.js       # 10 end-to-end API-integratietests (node:test)
+│   └── .env.example
+├── app/
+│   └── src/app/
+│       ├── app.routes.ts           # Routes met functionele auth-, guest- en roleGuards
+│       ├── core/                   # models.ts, guards/, services/ (Api, Auth, DatacenterApi, Theme, UiFeedback), utils/csv.util.ts
+│       ├── layout/shell.component.ts # Zijbalk met rolgebaseerd menu & Dark/Light mode schakelaar
+│       └── pages/                  # login, dashboard, locations, companies, users, badgeowners, scanner, profile
+├── antwoorden.md                   # Uitgewerkte open theorievragen (REST, HTTP-statuscodes, CORS, JWT-opslag)
+└── README.md
+```
+
+## Rollenmatrix (RBAC)
+
+| Rol | Dashboard | Locaties & Plattegrond | Companies | Gebruikers | Badgeowners | Scanner / Logs | Profiel |
+|---|---|---|---|---|---|---|---|
+| `SUPERADMIN` | Volledig | Volledig CRUD + Plattegrond | Volledig CRUD | Alle rollen | Volledig CRUD (alle bedrijven) | Scanner-simulator + Logs + CSV | Eigen profiel bewerken |
+| `NOC_ADMIN` | — | Alleen lezen (API voor toewijzing) | Alleen lezen (API) | Alleen `CLIENT`-beheer | Volledig CRUD (alle bedrijven) | — | Eigen profiel bewerken |
+| `SECURITY` | — | — | — | — | Alleen-lezen + CSV | Alleen Logs + CSV (geen scans) | Alleen-lezen |
+| `CLIENT` | — | Plattegrond (eigen bedrijf) | Eigen bedrijf (API) | — | CRUD binnen eigen bedrijf | — | Eigen profiel bewerken |
+| `BADGEOWNER` | — | — | — | — | — | — | Eigen profiel bewerken + eigen badge (read-only) |
+
 ## Benodigdheden
 
 - Node.js 22 LTS (de backend gebruikt de ingebouwde `node:sqlite` module)
@@ -66,6 +105,7 @@ gebruiken uitsluitend voor lokale ontwikkeling het wachtwoord `Password123!`.
 | NOC Admin | `noc@datacenter.local` | `Password123!` | Beheer van clients en badgeowners |
 | Security | `security@datacenter.local` | `Password123!` | Strikt read-only (badgeowners & logs) |
 | Client (CloudCore NV) | `client.cloudcore@datacenter.local` | `Password123!` | Beheer badgeowners van CloudCore NV |
+| Client 2 (CloudCore NV) | `client2.cloudcore@datacenter.local` | `Password123!` | Tweede client-account voor CloudCore NV |
 | Client (FinSecure BV) | `client.finsecure@datacenter.local` | `Password123!` | Beheer badgeowners van FinSecure BV |
 | Badgeowner (Actief, langdurig) | `jan.devries@cloudcore.example` | `Password123!` | Badge `BDG-CC-1001` (enkel eigen profiel aanpassen) |
 
@@ -229,12 +269,16 @@ persoonlijke profielgegevens wijzigen. `SECURITY` kan het profiel alleen lezen.
 | `GET /scanners/logs/export` | Zelfde filterparameters als `GET /scanners/logs`; retourneert `text/csv` | `200` | `400` ongeldige filter; `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
 | `GET /scanners/analytics` | Geen (geeft scan-totalen, 7-daagse trend, top weigeringsredenen, verdachte alerts, verloop-radar en bezetting) | `200` | `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
 
-Scannerverificatie accepteert een geldige `x-scanner-api-key` of een JWT van
+Scannerverificatie (`POST /scanners/verify`) accepteert een geldige `x-scanner-api-key` of een JWT van
 `SUPERADMIN`. Een beslissing over toegang (ook geweigerd) wordt als `200`
 teruggestuurd met onder andere `granted` en `code`; een niet-bestaande
-serverruimte geeft `404`.
+serverruimte geeft `404`. De leesendpoints `GET /scanners/logs`,
+`GET /scanners/logs/export` en `GET /scanners/analytics` zijn beschikbaar voor
+`SUPERADMIN` en `SECURITY`.
 
 ## Tests en build
+
+De backend bevat **10 end-to-end integratietests** (`api/src/tests/api.test.js` via `node:test` tegen een geïsoleerde testdatabase); de frontend bevat **19 unit-tests** verdeeld over 6 testbestanden (`Vitest` + `happy-dom`).
 
 ```powershell
 cd api
