@@ -372,6 +372,17 @@ function toLocalDateTimeInput(iso: string | null | undefined): string {
                 </select>
               </div>
 
+              <div class="form-group">
+                <label>Geldig vanaf (toekomst = PENDING)</label>
+                <input
+                  name="boValidFrom"
+                  type="datetime-local"
+                  class="form-control"
+                  [ngModel]="form().valid_from"
+                  (ngModelChange)="patchForm({ valid_from: $event })"
+                />
+              </div>
+
               @if (form().badge_type === 'TEMPORARY') {
                 <div class="form-group">
                   <label>Geldig tot (einddatum) *</label>
@@ -383,6 +394,21 @@ function toLocalDateTimeInput(iso: string | null | undefined): string {
                     [ngModel]="form().valid_until"
                     (ngModelChange)="patchForm({ valid_until: $event })"
                   />
+                </div>
+              }
+
+              @if (editingId()) {
+                <div class="form-group">
+                  <label>Accountstatus</label>
+                  <select
+                    name="boIsActive"
+                    class="form-control"
+                    [ngModel]="form().is_active"
+                    (ngModelChange)="patchForm({ is_active: $event === true || $event === 'true' })"
+                  >
+                    <option [ngValue]="true">Actief</option>
+                    <option [ngValue]="false">Gedeactiveerd</option>
+                  </select>
                 </div>
               }
             </div>
@@ -650,9 +676,11 @@ export class BadgeownersComponent implements OnInit {
     phone: string;
     password: string;
     company_id: number;
+    is_active: boolean;
     badge_code: string;
     badge_type: BadgeType;
     status: BadgeStatus;
+    valid_from: string;
     valid_until: string;
     server_room_ids: number[];
   }>({
@@ -662,9 +690,11 @@ export class BadgeownersComponent implements OnInit {
     phone: '',
     password: '',
     company_id: 0,
+    is_active: true,
     badge_code: '',
     badge_type: 'PERMANENT',
     status: 'ACTIVE',
+    valid_from: '',
     valid_until: '',
     server_room_ids: [],
   });
@@ -757,9 +787,11 @@ export class BadgeownersComponent implements OnInit {
       phone: '',
       password: '',
       company_id: defaultCompanyId,
+      is_active: true,
       badge_code: '',
       badge_type: 'PERMANENT',
       status: 'ACTIVE',
+      valid_from: '',
       valid_until: '',
       server_room_ids: [],
     });
@@ -776,9 +808,11 @@ export class BadgeownersComponent implements OnInit {
       phone: bo.phone ?? '',
       password: '',
       company_id: bo.company_id,
+      is_active: bo.is_active,
       badge_code: bo.badge?.badge_code ?? '',
       badge_type: bo.badge?.badge_type ?? 'PERMANENT',
       status: bo.badge?.status ?? 'ACTIVE',
+      valid_from: toLocalDateTimeInput(bo.badge?.valid_from),
       valid_until: toLocalDateTimeInput(bo.badge?.valid_until),
       server_room_ids: bo.server_rooms.map((r) => r.id),
     });
@@ -825,6 +859,7 @@ export class BadgeownersComponent implements OnInit {
     try {
       const f = this.form();
       const id = this.editingId();
+      const validFromIso = f.valid_from ? new Date(f.valid_from).toISOString() : undefined;
       const validUntilIso =
         f.badge_type === 'TEMPORARY' && f.valid_until
           ? new Date(f.valid_until).toISOString()
@@ -836,11 +871,15 @@ export class BadgeownersComponent implements OnInit {
           last_name: f.last_name,
           email: f.email,
           phone: f.phone.trim() || null,
+          is_active: f.is_active,
           badge_type: f.badge_type,
           status: f.status,
           valid_until: validUntilIso,
           server_room_ids: f.server_room_ids,
         };
+        if (validFromIso) {
+          payload.valid_from = validFromIso;
+        }
         if (!this.isClient()) {
           payload.company_id = f.company_id;
         }
@@ -864,6 +903,9 @@ export class BadgeownersComponent implements OnInit {
           valid_until: validUntilIso,
           server_room_ids: f.server_room_ids,
         };
+        if (validFromIso) {
+          payload.valid_from = validFromIso;
+        }
         if (!this.isClient()) {
           payload.company_id = f.company_id;
         }
