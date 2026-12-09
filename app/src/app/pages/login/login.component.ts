@@ -31,6 +31,11 @@ interface DemoAccount {
           <p class="muted">Log in met je account om toegang en badges te beheren.</p>
         </div>
 
+        @if (auth.sessionExpiredMessage()) {
+          <div class="alert alert-info" role="alert">
+            {{ auth.sessionExpiredMessage() }}
+          </div>
+        }
         @if (errorMessage()) {
           <div class="alert alert-error">{{ errorMessage() }}</div>
         }
@@ -238,7 +243,7 @@ interface DemoAccount {
   `,
 })
 export class LoginComponent {
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   readonly theme = inject(ThemeService);
 
@@ -264,6 +269,7 @@ export class LoginComponent {
 
   async onSubmit(): Promise<void> {
     this.errorMessage.set(null);
+    this.auth.clearSessionExpiredMessage();
     this.loading.set(true);
 
     try {

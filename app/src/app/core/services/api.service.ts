@@ -19,6 +19,11 @@ export const TOKEN_STORAGE_KEY = 'dc_badge_jwt';
 })
 export class ApiService {
   readonly baseUrl = 'http://localhost:3000/api';
+  private unauthorizedHandler: ((reason: string) => void) | null = null;
+
+  setUnauthorizedHandler(handler: (reason: string) => void): void {
+    this.unauthorizedHandler = handler;
+  }
 
   async request<T>(
     endpoint: string,
@@ -35,10 +40,12 @@ export class ApiService {
       ...headers,
     };
 
+    let hadAuthToken = false;
     if (!skipAuth) {
       const token = localStorage.getItem(TOKEN_STORAGE_KEY);
       if (token) {
         requestHeaders['Authorization'] = `Bearer ${token}`;
+        hadAuthToken = true;
       }
     }
 
@@ -71,6 +78,11 @@ export class ApiService {
         typeof data === 'object' && data !== null && 'error' in data
           ? String((data as { error: unknown }).error)
           : `Verzoek mislukt (HTTP ${response.status}).`;
+
+      if (response.status === 401 && hadAuthToken) {
+        this.unauthorizedHandler?.(errorMessage);
+      }
+
       throw new ApiError(errorMessage, response.status, data);
     }
 
@@ -96,6 +108,7 @@ export class ApiService {
   async downloadText(endpoint: string): Promise<{ content: string; filename: string | null }> {
     const requestHeaders: Record<string, string> = {};
     const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    const hadAuthToken = Boolean(token);
     if (token) {
       requestHeaders['Authorization'] = `Bearer ${token}`;
     }
@@ -121,6 +134,9 @@ export class ApiService {
         if (data?.error) {
           errorMessage = String(data.error);
         }
+      }
+      if (response.status === 401 && hadAuthToken) {
+        this.unauthorizedHandler?.(errorMessage);
       }
       throw new ApiError(errorMessage, response.status);
     }

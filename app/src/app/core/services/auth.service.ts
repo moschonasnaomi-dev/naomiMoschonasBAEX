@@ -12,6 +12,7 @@ export class AuthService {
 
   readonly currentUser = signal<AuthUser | null>(null);
   readonly initialized = signal(false);
+  readonly sessionExpiredMessage = signal<string | null>(null);
 
   readonly isAuthenticated = computed(() => this.currentUser() !== null);
   readonly role = computed<UserRole | null>(() => this.currentUser()?.role ?? null);
@@ -21,6 +22,12 @@ export class AuthService {
   });
 
   private initPromise: Promise<void> | null = null;
+
+  constructor() {
+    this.api.setUnauthorizedHandler((reason) => {
+      this.handleUnauthorized(reason);
+    });
+  }
 
   async initialize(): Promise<void> {
     if (this.initialized()) {
@@ -60,6 +67,7 @@ export class AuthService {
     });
 
     localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
+    this.sessionExpiredMessage.set(null);
     this.currentUser.set(res.user);
     this.initialized.set(true);
     return res.user;
@@ -70,12 +78,39 @@ export class AuthService {
       const res = await this.api.get<{ user: AuthUser }>('/auth/me');
       this.currentUser.set(res.user);
     } catch {
-      this.logout();
+      if (this.isAuthenticated()) {
+        this.logout();
+      }
+    }
+  }
+
+  clearSessionExpiredMessage(): void {
+    this.sessionExpiredMessage.set(null);
+  }
+
+  handleUnauthorized(reason?: string): void {
+    const hadSession =
+      this.currentUser() !== null || localStorage.getItem(TOKEN_STORAGE_KEY) !== null;
+    if (!hadSession) {
+      return;
+    }
+
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    this.currentUser.set(null);
+    this.initPromise = null;
+    this.initialized.set(true);
+    this.sessionExpiredMessage.set(
+      reason?.trim() || 'Je sessie is verlopen. Log opnieuw in.'
+    );
+
+    if (this.router.url !== '/login') {
+      void this.router.navigate(['/login']);
     }
   }
 
   logout(): void {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    this.sessionExpiredMessage.set(null);
     this.currentUser.set(null);
     this.initPromise = null;
     this.initialized.set(true);
