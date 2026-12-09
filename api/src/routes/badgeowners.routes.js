@@ -28,6 +28,11 @@ import {
   replaceBadgeServerRooms,
   handleSqliteError,
 } from '../utils/badge.helpers.js';
+import {
+  recordAuditLog,
+  AUDIT_ACTIONS,
+  AUDIT_ENTITIES,
+} from '../utils/audit.helpers.js';
 
 const router = express.Router();
 
@@ -282,6 +287,20 @@ router.post(
       }
 
       const created = getBadgeOwnerById(db, newUserId);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.CREATE,
+        entityType: AUDIT_ENTITIES.BADGEOWNER,
+        entityId: created.id,
+        entityLabel: created.badge?.badge_code ?? created.email,
+        summary: `${normalizedBadgeType === 'TEMPORARY' ? 'Tijdelijke' : 'Langdurige'} badge ${created.badge?.badge_code} aangemaakt voor ${created.first_name} ${created.last_name} (${company.name}).`,
+        metadata: {
+          badge_type: normalizedBadgeType,
+          status: normalizedStatus,
+          company_id: resolvedCompanyId,
+          server_room_codes: created.server_rooms.map((r) => r.code),
+        },
+      });
       return res.status(201).json({ badgeowner: created });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -489,6 +508,40 @@ router.put(
       }
 
       const updated = getBadgeOwnerById(db, id);
+      const isRevokedNow = existingBadge.status !== 'REVOKED' && badgeStatus === 'REVOKED';
+      const isExtendedNow =
+        badgeType === 'TEMPORARY' &&
+        existingBadge.valid_until &&
+        validUntil &&
+        Date.parse(validUntil) > Date.parse(existingBadge.valid_until);
+
+      const action = isRevokedNow
+        ? AUDIT_ACTIONS.REVOKE_BADGE
+        : isExtendedNow
+          ? AUDIT_ACTIONS.EXTEND_BADGE
+          : AUDIT_ACTIONS.UPDATE;
+
+      const summary = isRevokedNow
+        ? `Badge ${updated.badge?.badge_code} (${updated.first_name} ${updated.last_name}) ingetrokken (REVOKED).`
+        : isExtendedNow
+          ? `Tijdelijke badge ${updated.badge?.badge_code} (${updated.first_name} ${updated.last_name}) verlengd tot ${validUntil.slice(0, 10)}.`
+          : `Badgeowner ${updated.first_name} ${updated.last_name} (${updated.badge?.badge_code}) bijgewerkt.`;
+
+      recordAuditLog(db, {
+        actor: req.user,
+        action,
+        entityType: AUDIT_ENTITIES.BADGEOWNER,
+        entityId: updated.id,
+        entityLabel: updated.badge?.badge_code ?? updated.email,
+        summary,
+        metadata: {
+          previous_status: existingBadge.status,
+          new_status: badgeStatus,
+          badge_type: badgeType,
+          is_active: isActive === 1,
+          valid_until: validUntil,
+        },
+      });
       return res.json({ badgeowner: updated });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -546,6 +599,22 @@ router.put(
       }
 
       const updated = getBadgeOwnerById(db, id);
+      const roomCodes = updated.server_rooms.map((r) => r.code);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.ASSIGN_ROOMS,
+        entityType: AUDIT_ENTITIES.BADGEOWNER,
+        entityId: updated.id,
+        entityLabel: updated.badge?.badge_code ?? updated.email,
+        summary:
+          roomCodes.length > 0
+            ? `Serverruimtes bijgewerkt voor ${updated.first_name} ${updated.last_name} (${updated.badge?.badge_code}): ${roomCodes.join(', ')}.`
+            : `Alle serverruimte-toewijzingen ingetrokken voor ${updated.first_name} ${updated.last_name} (${updated.badge?.badge_code}).`,
+        metadata: {
+          server_room_codes: roomCodes,
+          room_count: roomCodes.length,
+        },
+      });
       return res.json({ badgeowner: updated });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -567,7 +636,13 @@ router.delete(
 
       const db = getDb();
       const existingUser = db
-        .prepare("SELECT id, company_id FROM users WHERE id = ? AND role = 'BADGEOWNER'")
+        .prepare(`
+          SELECT u.id, u.email, u.first_name, u.last_name, u.company_id,
+                 b.badge_code
+          FROM users u
+          LEFT JOIN badges b ON b.user_id = u.id
+          WHERE u.id = ? AND u.role = 'BADGEOWNER'
+        `)
         .get(id);
       if (!existingUser) {
         return res.status(404).json({ error: 'Badgeowner niet gevonden.' });
@@ -580,6 +655,15 @@ router.delete(
       }
 
       db.prepare('DELETE FROM users WHERE id = ?').run(id);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.DELETE,
+        entityType: AUDIT_ENTITIES.BADGEOWNER,
+        entityId: existingUser.id,
+        entityLabel: existingUser.badge_code ?? existingUser.email,
+        summary: `Badgeowner ${existingUser.first_name} ${existingUser.last_name} (${existingUser.badge_code ?? existingUser.email}) verwijderd.`,
+        metadata: { company_id: existingUser.company_id },
+      });
       return res.json({ message: 'Badgeowner en bijbehorende badge verwijderd.' });
     } catch (err) {
       return handleSqliteError(err, res, next);

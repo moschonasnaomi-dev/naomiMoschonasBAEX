@@ -16,6 +16,11 @@ import {
   parseOptionalString,
   handleSqliteError,
 } from '../utils/badge.helpers.js';
+import {
+  recordAuditLog,
+  AUDIT_ACTIONS,
+  AUDIT_ENTITIES,
+} from '../utils/audit.helpers.js';
 
 const router = express.Router();
 
@@ -129,6 +134,14 @@ router.post(
         .prepare('SELECT * FROM companies WHERE id = ?')
         .get(Number(result.lastInsertRowid));
 
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.CREATE,
+        entityType: AUDIT_ENTITIES.COMPANY,
+        entityId: created.id,
+        entityLabel: created.name,
+        summary: `Bedrijf ${created.name} aangemaakt (${created.contact_email}).`,
+      });
       return res.status(201).json({ company: created });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -195,6 +208,14 @@ router.put(
       `).run(name, contactEmail, phone, address, id);
 
       const updated = db.prepare('SELECT * FROM companies WHERE id = ?').get(id);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.UPDATE,
+        entityType: AUDIT_ENTITIES.COMPANY,
+        entityId: updated.id,
+        entityLabel: updated.name,
+        summary: `Bedrijf ${updated.name} bijgewerkt.`,
+      });
       return res.json({ company: updated });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -215,10 +236,19 @@ router.delete(
       }
 
       const db = getDb();
-      const result = db.prepare('DELETE FROM companies WHERE id = ?').run(id);
-      if (result.changes === 0) {
+      const existing = db.prepare('SELECT id, name FROM companies WHERE id = ?').get(id);
+      if (!existing) {
         return res.status(404).json({ error: 'Company niet gevonden.' });
       }
+      db.prepare('DELETE FROM companies WHERE id = ?').run(id);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.DELETE,
+        entityType: AUDIT_ENTITIES.COMPANY,
+        entityId: existing.id,
+        entityLabel: existing.name,
+        summary: `Bedrijf ${existing.name} verwijderd.`,
+      });
 
       return res.json({ message: 'Company verwijderd.' });
     } catch (err) {
