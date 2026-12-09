@@ -14,7 +14,7 @@ export const serverRoomsRouter = express.Router();
 datacentersRouter.get(
   '/',
   authenticateToken,
-  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  authorizeRoles(ROLES.SUPERADMIN),
   (_req, res, next) => {
     try {
       const db = getDb();
@@ -40,7 +40,7 @@ datacentersRouter.get(
 datacentersRouter.get(
   '/:id',
   authenticateToken,
-  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  authorizeRoles(ROLES.SUPERADMIN),
   (req, res, next) => {
     try {
       const id = parsePositiveInt(req.params.id);
@@ -188,7 +188,7 @@ datacentersRouter.delete(
 hallsRouter.get(
   '/',
   authenticateToken,
-  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  authorizeRoles(ROLES.SUPERADMIN),
   (req, res, next) => {
     try {
       const db = getDb();
@@ -227,7 +227,7 @@ hallsRouter.get(
 hallsRouter.get(
   '/:id',
   authenticateToken,
-  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  authorizeRoles(ROLES.SUPERADMIN),
   (req, res, next) => {
     try {
       const id = parsePositiveInt(req.params.id);

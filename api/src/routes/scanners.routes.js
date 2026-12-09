@@ -19,10 +19,10 @@ function logAccessAttempt(db, { badgeCode, badgeId = null, serverRoomId = null, 
 
 // POST /api/scanners/verify
 // Entry point scanner verificatie op basis van badge_code en server_room_id of server_room_code.
-// Beveiligd met x-scanner-api-key header OF JWT van SUPERADMIN / NOC_ADMIN / SECURITY.
+// Beveiligd met x-scanner-api-key header OF JWT van SUPERADMIN / SECURITY.
 router.post(
   '/verify',
-  authenticateScannerOrRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN, ROLES.SECURITY),
+  authenticateScannerOrRoles(ROLES.SUPERADMIN, ROLES.SECURITY),
   (req, res, next) => {
     try {
       const { badge_code, server_room_id, server_room_code } = req.body ?? {};
@@ -229,11 +229,11 @@ router.post(
 );
 
 // GET /api/scanners/logs
-// Recente toegangslogs voor SUPERADMIN, NOC_ADMIN en SECURITY (read-only)
+// Recente toegangslogs voor SUPERADMIN en SECURITY (read-only)
 router.get(
   '/logs',
   authenticateToken,
-  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN, ROLES.SECURITY),
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.SECURITY),
   (req, res, next) => {
     try {
       const requestedLimit = parsePositiveInt(req.query.limit);
