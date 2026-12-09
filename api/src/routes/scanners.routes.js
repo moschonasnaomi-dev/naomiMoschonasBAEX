@@ -19,10 +19,10 @@ function logAccessAttempt(db, { badgeCode, badgeId = null, serverRoomId = null, 
 
 // POST /api/scanners/verify
 // Entry point scanner verificatie op basis van badge_code en server_room_id of server_room_code.
-// Beveiligd met x-scanner-api-key header OF JWT van SUPERADMIN / SECURITY.
+// Beveiligd met x-scanner-api-key header OF JWT van SUPERADMIN.
 router.post(
   '/verify',
-  authenticateScannerOrRoles(ROLES.SUPERADMIN, ROLES.SECURITY),
+  authenticateScannerOrRoles(ROLES.SUPERADMIN),
   (req, res, next) => {
     try {
       const { badge_code, server_room_id, server_room_code } = req.body ?? {};
