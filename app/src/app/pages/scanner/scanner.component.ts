@@ -1,3 +1,11 @@
+/**
+ * Entry Point Scanner & Toegangslogs (`/scanner`, voor `SUPERADMIN` en `SECURITY`).
+ *
+ * - `SUPERADMIN`: kan live badge-scans simuleren tegen `POST /api/scanners/verify` (inclusief
+ *   snelkeuze-scenario's voor o.a. geldig, verlopen, ingetrokken en ander bedrijf) én de logs
+ *   server-side filteren, pagineren en als CSV compliance-rapport exporteren.
+ * - `SECURITY`: ziet uitsluitend het read-only logboek met server-side filters, paginatie en CSV-export.
+ */
 import { DatePipe } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -76,6 +84,7 @@ export class ScannerComponent implements OnInit {
     await this.loadData();
   }
 
+  /** Stelt het filter- en paginatie-object samen voor `GET /api/scanners/logs` en `/logs/export`. */
   private buildFilters(): AccessLogFilters {
     return {
       limit: this.pageSize(),
@@ -140,6 +149,7 @@ export class ScannerComponent implements OnInit {
     await this.loadData();
   }
 
+  /** Vraagt de gefilterde CSV compliance-export op bij de backend en start de browser-download. */
   async exportCsv(): Promise<void> {
     this.exporting.set(true);
     this.errorMessage.set(null);
@@ -163,6 +173,11 @@ export class ScannerComponent implements OnInit {
     this.serverRoomCode.set(roomCode);
   }
 
+  /**
+   * Simuleert een fysieke deurscan via `POST /api/scanners/verify` (uitsluitend SUPERADMIN).
+   * Ook een geweigerde scan of 404 (`ROOM_NOT_FOUND`) levert een gestructureerde `ScannerVerifyResult`
+   * op én schrijft direct een nieuwe regel in het auditlogboek, dat we daarna meteen verversen.
+   */
   async runScan(): Promise<void> {
     if (!this.auth.hasRole('SUPERADMIN')) {
       return;

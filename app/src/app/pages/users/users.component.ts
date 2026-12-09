@@ -1,3 +1,11 @@
+/**
+ * Gebruikers- en Clientbeheer (`/users`, voor `SUPERADMIN` en `NOC_ADMIN`).
+ *
+ * Rolspecifieke weergave (aansluitend op de backend-rechten in `users.routes.js`):
+ * - `SUPERADMIN`: kan alle niet-badgeowner accounts (SUPERADMIN, NOC_ADMIN, SECURITY, CLIENT)
+ *   filteren, aanmaken, bewerken en verwijderen (behalve eigen account verwijderen).
+ * - `NOC_ADMIN`: kan uitsluitend `CLIENT`-accounts aanmaken en beheren; de rolselectie is vastgezet op CLIENT.
+ */
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Company, UserRecord, UserRole } from '../../core/models';
@@ -236,6 +244,7 @@ export class UsersComponent implements OnInit {
   readonly companies = signal<Company[]>([]);
   readonly roleFilter = signal<string>('ALL');
 
+  // Filtert BADGEOWNER uit dit scherm (die worden compleet met badge beheerd op `/badgeowners`)
   readonly filteredUsers = computed(() => {
     const list = this.users().filter((u) => u.role !== 'BADGEOWNER');
     if (this.roleFilter() === 'ALL') return list;
@@ -288,6 +297,7 @@ export class UsersComponent implements OnInit {
     this.form.update((f) => ({ ...f, ...patch }));
   }
 
+  /** Reset `company_id` automatisch naar `null` zodra een niet-CLIENT rol gekozen wordt (conform DB-regel). */
   onRoleChange(role: UserRole): void {
     this.form.update((f) => ({
       ...f,

@@ -1,3 +1,13 @@
+/**
+ * Eigen profielpagina (`/profile`, toegankelijk voor alle ingelogde rollen).
+ *
+ * Rolspecifiek gedrag:
+ * - `BADGEOWNER`: mag eigen persoonlijke gegevens + wachtwoord aanpassen en ziet daaronder
+ *   de eigen badgegegevens en toegewezen serverruimtes als alleen-lezen overzicht.
+ * - `SECURITY`: volledig alleen-lezen (alle velden `[readonly]`, opslaan verborgen én geblokkeerd).
+ * - Overige rollen: eigen gegevens en wachtwoord beheren; synct direct met `AuthService` zodat
+ *   de naam in de sidebar meteen bijwerkt.
+ */
 import { DatePipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -214,6 +224,7 @@ export class ProfileComponent implements OnInit {
     await this.loadProfile();
   }
 
+  /** Vult de formulier-signals en herkent via `'badge' in profile` of het om een BADGEOWNER gaat. */
   private applyProfile(profile: AuthUser | BadgeOwner): void {
     this.firstName.set(profile.first_name);
     this.lastName.set(profile.last_name);
@@ -239,6 +250,7 @@ export class ProfileComponent implements OnInit {
     }
   }
 
+  /** Slaat uitsluitend toegestane persoonlijke velden op via `PUT /api/profile`. */
   async saveProfile(): Promise<void> {
     if (this.auth.role() === 'SECURITY') return;
 

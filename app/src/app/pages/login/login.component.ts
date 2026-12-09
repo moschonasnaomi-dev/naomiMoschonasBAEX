@@ -1,3 +1,12 @@
+/**
+ * Inlogpagina (`/login`).
+ *
+ * - Stuurt e-mail + wachtwoord naar `AuthService.login()` (dat `POST /api/auth/login` aanroept)
+ *   en navigeert daarna naar de rolgebaseerde standaardroute (`auth.getDefaultRoute()`).
+ * - Toont een sessiemelding als de gebruiker automatisch is uitgelogd na een verlopen JWT (401).
+ * - Bevat snelkeuze-knoppen voor de seed-testaccounts om tijdens een demo/verdediging
+ *   snel tussen alle 5 RBAC-rollen te kunnen wisselen.
+ */
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -261,12 +270,14 @@ export class LoginComponent {
     { label: 'Badgeowner', email: 'jan.devries@cloudcore.example', note: 'Eigen gegevens' },
   ];
 
+  /** Vult de invoervelden met één van de lokale demo-accounts uit `seed.js`. */
   fillDemo(email: string): void {
     this.email.set(email);
     this.password.set('Password123!');
     this.errorMessage.set(null);
   }
 
+  /** Verstuurt de inloggegevens, verwerkt eventuele 401/403/429-fouten en leidt door op basis van rol. */
   async onSubmit(): Promise<void> {
     this.errorMessage.set(null);
     this.auth.clearSessionExpiredMessage();

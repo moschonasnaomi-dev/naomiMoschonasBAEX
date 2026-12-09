@@ -1,3 +1,12 @@
+/**
+ * Datacenter Plattegrond & Locatiebeheer (`/locations`, voor `SUPERADMIN` en `CLIENT`).
+ *
+ * - `SUPERADMIN`: ziet de visuele plattegrond én beheertabbladen met volledige CRUD voor
+ *   Datacenters -> Zalen -> Serverruimtes (inclusief toewijzing van een ruimte aan een bedrijf).
+ * - `CLIENT`: ziet uitsluitend de visuele plattegrond van de eigen toegewezen serverruimtes.
+ * - Klikken op een serverruimte (cage) opent een inspectiemodal via `GET /api/server-rooms/:id/badges`
+ *   met alle badges die toegang hebben tot die ruimte (ondersteunt sluiten via `Escape`).
+ */
 import { DatePipe } from '@angular/common';
 import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -68,6 +77,10 @@ export class LocationsComponent implements OnInit {
   readonly inspectLoading = signal(false);
   readonly inspectError = signal<string | null>(null);
 
+  /**
+   * Groepeert de platte lijst serverruimtes reactief (`computed`) in een 3-laags hiërarchie:
+   * Datacenter -> Zaal -> Serverruimtes, inclusief live zoek-, datacenter- en bezettingsfilters.
+   */
   readonly floorplanGroups = computed<FloorplanDatacenterGroup[]>(() => {
     const term = this.floorplanSearch().trim().toLowerCase();
     const dcFilter = this.floorplanDcFilter();
@@ -217,6 +230,7 @@ export class LocationsComponent implements OnInit {
     await this.loadAll();
   }
 
+  // Toegankelijkheid: sluit de cage-inspectiemodal op Escape (tenzij een globale confirm-modal openstaat)
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
     if (this.ui.confirmDialog()) {
@@ -227,6 +241,7 @@ export class LocationsComponent implements OnInit {
     }
   }
 
+  /** Laadt voor CLIENT alleen de eigen serverruimtes, en voor SUPERADMIN de hele locatiehiërarchie. */
   async loadAll(): Promise<void> {
     this.loading.set(true);
     this.errorMessage.set(null);
@@ -253,6 +268,7 @@ export class LocationsComponent implements OnInit {
     }
   }
 
+  /** Opent de cage-inspectiemodal en haalt live alle gekoppelde badges voor deze ruimte op. */
   async inspectRoom(room: ServerRoom): Promise<void> {
     this.inspectedRoom.set(room);
     this.inspectedBadges.set([]);
