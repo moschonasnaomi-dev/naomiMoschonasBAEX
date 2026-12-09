@@ -1,3 +1,12 @@
+/**
+ * Hoofd-layout (App Shell) voor alle ingelogde pagina's.
+ *
+ * Bevat:
+ * - Linker zijbalk met dynamisch menu (gefilterd op de huidige RBAC-rol via `computed()`)
+ * - Dark / Light mode schakelaar (`ThemeService`)
+ * - Gebruikerssamenvatting met rol-badge, bedrijfsnaam en uitlogknop
+ * - Hoofdinhoud (`<router-outlet />`) waarin de actieve pagina wordt gerenderd
+ */
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { UserRole } from '../core/models';
@@ -10,6 +19,8 @@ interface NavItem {
   roles: UserRole[];
 }
 
+// Navigatie-items per rol. Let op: SUPERADMIN ziet '/scanner' als 'Entry Point Scanner',
+// terwijl SECURITY (read-only) exact dezelfde route ziet onder het label 'Toegangslogs'.
 const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', route: '/dashboard', roles: ['SUPERADMIN'] },
   { label: 'Locaties & Ruimtes', route: '/locations', roles: ['SUPERADMIN', 'CLIENT'] },
@@ -360,6 +371,7 @@ export class ShellComponent {
   readonly auth = inject(AuthService);
   readonly theme = inject(ThemeService);
 
+  // Reactief menu: toont uitsluitend links waarvoor de ingelogde gebruiker rechten heeft
   readonly visibleNavItems = computed(() => {
     const role = this.auth.role();
     if (!role) return [];
