@@ -1,0 +1,107 @@
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS companies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  contact_email TEXT NOT NULL,
+  phone TEXT,
+  address TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('SUPERADMIN', 'NOC_ADMIN', 'SECURITY', 'CLIENT', 'BADGEOWNER')),
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  phone TEXT,
+  company_id INTEGER NULL REFERENCES companies(id) ON DELETE RESTRICT,
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (
+    (role IN ('CLIENT', 'BADGEOWNER') AND company_id IS NOT NULL)
+    OR (role IN ('SUPERADMIN', 'NOC_ADMIN', 'SECURITY') AND company_id IS NULL)
+  )
+);
+
+CREATE TABLE IF NOT EXISTS datacenters (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  code TEXT NOT NULL UNIQUE,
+  city TEXT NOT NULL,
+  country TEXT NOT NULL,
+  address TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS halls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  datacenter_id INTEGER NOT NULL REFERENCES datacenters(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  code TEXT NOT NULL,
+  floor TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (datacenter_id, code)
+);
+
+CREATE TABLE IF NOT EXISTS server_rooms (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  hall_id INTEGER NOT NULL REFERENCES halls(id) ON DELETE CASCADE,
+  company_id INTEGER NULL REFERENCES companies(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  code TEXT NOT NULL UNIQUE,
+  description TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS badges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  badge_code TEXT NOT NULL UNIQUE,
+  badge_type TEXT NOT NULL CHECK (badge_type IN ('PERMANENT', 'TEMPORARY')),
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE', 'REVOKED')),
+  valid_from TEXT NOT NULL DEFAULT (datetime('now')),
+  valid_until TEXT NULL,
+  created_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (
+    (badge_type = 'PERMANENT' AND valid_until IS NULL)
+    OR (badge_type = 'TEMPORARY' AND valid_until IS NOT NULL)
+  )
+);
+
+CREATE TABLE IF NOT EXISTS badge_server_rooms (
+  badge_id INTEGER NOT NULL REFERENCES badges(id) ON DELETE CASCADE,
+  server_room_id INTEGER NOT NULL REFERENCES server_rooms(id) ON DELETE CASCADE,
+  granted_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+  granted_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (badge_id, server_room_id)
+);
+
+CREATE TABLE IF NOT EXISTS access_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  badge_code TEXT NOT NULL,
+  badge_id INTEGER NULL REFERENCES badges(id) ON DELETE SET NULL,
+  server_room_id INTEGER NULL REFERENCES server_rooms(id) ON DELETE SET NULL,
+  granted INTEGER NOT NULL CHECK (granted IN (0, 1)),
+  reason TEXT NOT NULL,
+  scanned_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+CREATE INDEX IF NOT EXISTS idx_users_company_id ON users(company_id);
+CREATE INDEX IF NOT EXISTS idx_halls_datacenter_id ON halls(datacenter_id);
+CREATE INDEX IF NOT EXISTS idx_server_rooms_hall_id ON server_rooms(hall_id);
+CREATE INDEX IF NOT EXISTS idx_server_rooms_company_id ON server_rooms(company_id);
+CREATE INDEX IF NOT EXISTS idx_badges_code ON badges(badge_code);
+CREATE INDEX IF NOT EXISTS idx_badges_status ON badges(status);
+CREATE INDEX IF NOT EXISTS idx_badge_server_rooms_room_id ON badge_server_rooms(server_room_id);
+CREATE INDEX IF NOT EXISTS idx_access_logs_scanned_at ON access_logs(scanned_at);
