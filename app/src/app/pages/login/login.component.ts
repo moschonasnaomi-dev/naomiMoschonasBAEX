@@ -88,16 +88,34 @@ interface DemoAccount {
       align-items: center;
       justify-content: center;
       padding: 1.5rem;
-      background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #1d4ed8 100%);
+      background:
+        radial-gradient(circle at 14% 18%, rgba(250, 212, 216, 0.42) 0%, transparent 42%),
+        radial-gradient(circle at 86% 15%, rgba(190, 233, 232, 0.36) 0%, transparent 45%),
+        radial-gradient(circle at 80% 88%, rgba(198, 15, 123, 0.52) 0%, transparent 46%),
+        linear-gradient(135deg, var(--space-indigo) 0%, #3a3261 52%, #59255e 100%);
     }
 
     .login-card {
-      background: #ffffff;
-      border-radius: 14px;
-      padding: 2rem;
+      position: relative;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.97);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(250, 212, 216, 0.45);
+      border-radius: 16px;
+      padding: 2.15rem 2rem 2rem;
       width: 100%;
       max-width: 480px;
-      box-shadow: 0 25px 50px rgba(15, 23, 42, 0.35);
+      box-shadow: 0 28px 60px rgba(46, 41, 78, 0.42);
+    }
+
+    .login-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 5px;
+      background: var(--gradient-accent);
     }
 
     .login-header {
@@ -106,21 +124,24 @@ interface DemoAccount {
     }
 
     .logo-box {
-      width: 52px;
-      height: 52px;
-      margin: 0 auto 0.85rem;
-      border-radius: 12px;
-      background: var(--primary);
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 0.9rem;
+      border-radius: 14px;
+      background: var(--gradient-brand);
       color: #ffffff;
       font-weight: 800;
-      font-size: 1.2rem;
+      font-size: 1.25rem;
       display: flex;
       align-items: center;
       justify-content: center;
+      box-shadow: 0 10px 22px rgba(198, 15, 123, 0.3);
     }
 
     .login-header h1 {
-      font-size: 1.4rem;
+      font-size: 1.45rem;
+      font-weight: 800;
+      color: var(--space-indigo);
       margin-bottom: 0.25rem;
     }
 
@@ -131,41 +152,50 @@ interface DemoAccount {
     }
 
     .demo-title {
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.03em;
-      color: var(--text-muted);
-      margin-bottom: 0.65rem;
+      letter-spacing: 0.04em;
+      color: var(--lavender-grey);
+      margin-bottom: 0.7rem;
     }
 
     .demo-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 0.5rem;
+      gap: 0.55rem;
     }
 
     .demo-btn {
       text-align: left;
-      padding: 0.55rem 0.7rem;
+      padding: 0.6rem 0.75rem;
       border: 1px solid var(--border);
-      border-radius: 8px;
-      background: var(--surface-subtle);
+      border-radius: 9px;
+      background: linear-gradient(
+        135deg,
+        rgba(190, 233, 232, 0.16) 0%,
+        rgba(250, 212, 216, 0.16) 100%
+      );
       cursor: pointer;
       display: flex;
       flex-direction: column;
       gap: 0.1rem;
+      transition:
+        border-color 0.16s ease,
+        background 0.16s ease,
+        transform 0.14s ease;
     }
 
     .demo-btn:hover {
-      border-color: var(--primary);
-      background: #eff6ff;
+      border-color: var(--hot-rose);
+      background: rgba(250, 212, 216, 0.42);
+      transform: translateY(-1px);
     }
 
     .demo-label {
       font-size: 0.84rem;
       font-weight: 700;
-      color: var(--text);
+      color: var(--space-indigo);
     }
 
     .demo-note {
