@@ -12,9 +12,13 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
   template: `
     <div class="page-header">
       <div>
-        <h1>Entry Point Scanner Simulator</h1>
+        <h1>{{ auth.hasRole('SUPERADMIN') ? 'Entry Point Scanner Simulator' : 'Toegangslogs' }}</h1>
         <p class="page-subtitle">
-          Test live het backend-endpoint <span class="mono">POST /api/scanners/verify</span> voor elke badge en serverruimte.
+          @if (auth.hasRole('SUPERADMIN')) {
+            Test live het backend-endpoint <span class="mono">POST /api/scanners/verify</span> voor elke badge en serverruimte.
+          } @else {
+            Alleen-lezen overzicht van recente badge-scans aan de serverruimtes.
+          }
         </p>
       </div>
       <button type="button" class="btn btn-secondary" (click)="loadData()" [disabled]="loading()">
@@ -26,8 +30,9 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
       <div class="alert alert-error">{{ errorMessage() }}</div>
     }
 
-    <div class="card">
-      <h2 class="card-title" style="margin-bottom: 1rem;">Badge scannen aan serverruimte</h2>
+    @if (auth.hasRole('SUPERADMIN')) {
+      <div class="card">
+        <h2 class="card-title" style="margin-bottom: 1rem;">Badge scannen aan serverruimte</h2>
 
       <form (ngSubmit)="runScan()">
         <div class="form-grid">
@@ -158,7 +163,8 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
           </div>
         </div>
       }
-    </div>
+      </div>
+    }
 
     <div class="card">
       <h2 class="card-title" style="margin-bottom: 1rem;">Recente Toegangslogs</h2>
@@ -326,6 +332,10 @@ export class ScannerComponent implements OnInit {
   }
 
   async runScan(): Promise<void> {
+    if (!this.auth.hasRole('SUPERADMIN')) {
+      return;
+    }
+
     this.scanning.set(true);
     this.errorMessage.set(null);
 
