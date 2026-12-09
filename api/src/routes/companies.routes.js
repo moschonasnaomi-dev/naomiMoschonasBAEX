@@ -1,3 +1,11 @@
+/**
+ * Klantbedrijven-routes (`/api/companies`).
+ *
+ * Autorisatieregels:
+ * - `GET /`: SUPERADMIN en NOC_ADMIN (volledige bedrijvenlijst inclusief tellers)
+ * - `GET /:id`: SUPERADMIN, NOC_ADMIN en CLIENT (CLIENT uitsluitend het eigen bedrijf -> anders 403)
+ * - `POST /`, `PUT /:id`, `DELETE /:id`: uitsluitend SUPERADMIN
+ */
 import express from 'express';
 import { getDb } from '../db/database.js';
 import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js';
@@ -11,7 +19,7 @@ import {
 
 const router = express.Router();
 
-// GET /api/companies
+// GET /api/companies — lijst van alle bedrijven inclusief aantallen clients, badgeowners en cages
 router.get(
   '/',
   authenticateToken,
@@ -37,7 +45,7 @@ router.get(
   }
 );
 
-// GET /api/companies/:id
+// GET /api/companies/:id — detail van één bedrijf inclusief toegewezen serverruimtes
 router.get(
   '/:id',
   authenticateToken,
@@ -49,6 +57,7 @@ router.get(
         return res.status(400).json({ error: 'Ongeldig company-ID.' });
       }
 
+      // Tenant-isolatie: een CLIENT mag nooit een ander bedrijf opvragen door het ID in de URL te wijzigen
       if (req.user.role === ROLES.CLIENT && req.user.company_id !== id) {
         return res.status(403).json({
           error: 'Geen toegang tot gegevens van een ander bedrijf.',

@@ -1,3 +1,15 @@
+/**
+ * Locatie- en infrastructuurroutes voor de 3-laags hiërarchie:
+ *   Datacenters (`/api/datacenters`) -> Zalen (`/api/halls`) -> Serverruimtes (`/api/server-rooms`)
+ *
+ * Autorisatieregels:
+ * - Datacenters & Zalen: uitsluitend `SUPERADMIN` (volledig CRUD).
+ * - Serverruimtes:
+ *   - `SUPERADMIN`: volledig CRUD + toewijzen van een ruimte aan een klantbedrijf.
+ *   - `NOC_ADMIN`: alleen lezen (nodig om bij badgeowner-beheer geldige ruimtes te kiezen).
+ *   - `CLIENT`: alleen lezen van serverruimtes die bij het eigen bedrijf horen (tenant-isolatie).
+ * - `GET /api/server-rooms/:id/badges`: voedt de klikbare cage-inspectie op de plattegrond.
+ */
 import express from 'express';
 import { getDb } from '../db/database.js';
 import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js';
@@ -413,6 +425,8 @@ hallsRouter.delete(
 // SERVER ROOMS / SERVERRUIMTES (/api/server-rooms)
 // ============================================================================
 
+// Basis-query voor serverruimtes: voegt datacenter-, zaal- en bedrijfsinfo toe
+// én telt zowel alle gekoppelde badges als het aantal daadwerkelijk actieve badges op dit moment
 const SERVER_ROOM_SELECT = `
   SELECT sr.*,
          h.name AS hall_name, h.code AS hall_code, h.floor AS hall_floor,
@@ -522,6 +536,7 @@ serverRoomsRouter.get(
   }
 );
 
+// GET /api/server-rooms/:id/badges — lijst van alle badgeowners met toegang tot deze specifieke cage
 serverRoomsRouter.get(
   '/:id/badges',
   authenticateToken,
@@ -707,6 +722,8 @@ serverRoomsRouter.put(
         return res.status(404).json({ error: 'Opgegeven zaal niet gevonden.' });
       }
 
+      // Gebruik een transactie zodat ruimte-update en eventueel opschonen van oude badgerechten
+      // samen slagen of samen worden teruggedraaid (atomair)
       db.exec('BEGIN');
       try {
         db.prepare(`

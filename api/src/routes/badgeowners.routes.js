@@ -1,3 +1,16 @@
+/**
+ * Badgeowner- en badgebeheer-routes (`/api/badgeowners`).
+ *
+ * Elke badgeowner bestaat uit 3 gekoppelde tabellen: `users` (rol BADGEOWNER),
+ * `badges` (1-op-1 fysieke badge) en `badge_server_rooms` (M-op-N toegangsrechten).
+ * Daarom verlopen aanmaken en bijwerken via expliciete SQLite-transacties (`BEGIN`/`COMMIT`/`ROLLBACK`).
+ *
+ * Autorisatie & tenant-isolatie:
+ * - `SUPERADMIN` & `NOC_ADMIN`: volledig beheer over badgeowners van alle bedrijven.
+ * - `CLIENT`: volledig beheer, maar uitsluitend voor badgeowners en serverruimtes van het EIGEN bedrijf.
+ * - `SECURITY`: uitsluitend leesrechten (`GET`); alle mutaties worden geblokkeerd met 403.
+ * - `BADGEOWNER`: geen toegang tot deze endpoints (gebruikt `/api/profile`).
+ */
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import { getDb } from '../db/database.js';
@@ -137,6 +150,8 @@ router.post(
         });
       }
 
+      // CLIENT mag nooit een badgeowner voor een ander bedrijf aanmaken;
+      // company_id wordt hard vastgezet op req.user.company_id uit het geverifieerde JWT/DB-profiel
       let resolvedCompanyId;
       if (req.user.role === ROLES.CLIENT) {
         if (
@@ -189,6 +204,8 @@ router.post(
         resolvedValidFrom = normalizeIsoDate(valid_from);
       }
 
+      // Tijdelijke badges vereisen altijd een geldige einddatum na de startdatum;
+      // permanente badges hebben altijd valid_until = null (ook afgedwongen door CHECK in schema.sql)
       let resolvedValidUntil = null;
       if (normalizedBadgeType === 'TEMPORARY') {
         if (!isValidIsoDate(valid_until)) {
@@ -211,6 +228,8 @@ router.post(
 
       const passwordHash = await bcrypt.hash(password, 10);
 
+      // Transactie: maak user + badge + serverruimte-koppelingen atomisch aan.
+      // Als bijvoorbeeld een serverruimte niet bij het bedrijf hoort (403), rolt ROLLBACK ook de user/badge terug.
       let newUserId;
       db.exec('BEGIN');
       try {
@@ -425,6 +444,7 @@ router.put(
         }
       }
 
+      // Transactie: werk gebruiker, badge en serverruimte-koppelingen consistent bij
       db.exec('BEGIN');
       try {
         db.prepare(`

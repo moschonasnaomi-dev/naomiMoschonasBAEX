@@ -1,3 +1,14 @@
+/**
+ * Eigen profiel-routes (`/api/profile`).
+ *
+ * - `GET /api/profile`: elke ingelogde gebruiker kan het eigen profiel inzien.
+ *   Voor een `BADGEOWNER` worden ook de eigen badgegegevens en toegewezen serverruimtes
+ *   meegestuurd (read-only).
+ * - `PUT /api/profile`: gebruikers (behalve read-only `SECURITY`) mogen uitsluitend hun
+ *   eigen persoonlijke velden (naam, e-mail, telefoon, wachtwoord) aanpassen.
+ *   Gevoelige velden (`role`, `badge_type`, `status`, `server_room_ids`, ...) worden hard
+ *   geblokkeerd met 403 Forbidden (bescherming tegen mass-assignment / privilege escalation).
+ */
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import { getDb } from '../db/database.js';
@@ -12,6 +23,7 @@ import {
 
 const router = express.Router();
 
+// Velden die een gebruiker NOOIT zelf mag wijzigen via PUT /api/profile
 const FORBIDDEN_SELF_FIELDS = [
   'role',
   'company_id',
@@ -46,7 +58,7 @@ router.get('/', authenticateToken, (req, res, next) => {
 });
 
 // PUT /api/profile
-// Badgeowners (en overige ingelogde gebruikers) mogen uitsluitend hun eigen persoonlijke gegevens aanpassen
+// Badgeowners (en overige ingelogde gebruikers behalve SECURITY) mogen uitsluitend hun eigen persoonlijke gegevens aanpassen
 router.put(
   '/',
   authenticateToken,
@@ -55,6 +67,7 @@ router.put(
   try {
     const body = req.body ?? {};
 
+    // Blokkeer pogingen tot privilege escalation of zelf aanpassen van badge-/toegangsrechten
     const attemptedForbidden = FORBIDDEN_SELF_FIELDS.filter((field) =>
       Object.prototype.hasOwnProperty.call(body, field)
     );
