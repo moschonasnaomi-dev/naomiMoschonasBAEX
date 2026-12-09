@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   Company,
@@ -630,17 +630,28 @@ interface FloorplanDatacenterGroup {
 
     <!-- MODAL: SERVERRUIMTE INSPECTIE (WIE HEEFT TOEGANG?) -->
     @if (inspectedRoom(); as room) {
-      <div class="modal-backdrop" (click)="closeInspectModal()">
+      <div
+        class="modal-backdrop"
+        (click)="closeInspectModal()"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="inspectRoomModalTitle"
+      >
         <div class="modal-card" (click)="$event.stopPropagation()">
           <div class="modal-header">
             <div>
-              <h2>{{ room.name }}</h2>
+              <h2 id="inspectRoomModalTitle">{{ room.name }}</h2>
               <div class="muted" style="margin-top: 0.2rem;">
                 {{ room.datacenter_name }} ({{ room.datacenter_code }}) → {{ room.hall_name }} →
                 <span class="mono"><strong>{{ room.code }}</strong></span>
               </div>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" (click)="closeInspectModal()">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              (click)="closeInspectModal()"
+              aria-label="Inspectie-modal sluiten"
+            >
               Sluiten
             </button>
           </div>
@@ -1133,6 +1144,16 @@ export class LocationsComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     await this.loadAll();
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.ui.confirmDialog()) {
+      return;
+    }
+    if (this.inspectedRoom()) {
+      this.closeInspectModal();
+    }
   }
 
   async loadAll(): Promise<void> {
