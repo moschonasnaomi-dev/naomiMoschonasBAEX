@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Company } from '../../core/models';
 import { ApiError } from '../../core/services/api.service';
 import { DatacenterApiService } from '../../core/services/datacenter-api.service';
+import { UiFeedbackService } from '../../core/services/ui-feedback.service';
 
 @Component({
   selector: 'app-companies',
@@ -20,9 +21,6 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
 
     @if (errorMessage()) {
       <div class="alert alert-error">{{ errorMessage() }}</div>
-    }
-    @if (successMessage()) {
-      <div class="alert alert-success">{{ successMessage() }}</div>
     }
 
     <div class="card">
@@ -133,10 +131,10 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
 })
 export class CompaniesComponent implements OnInit {
   private readonly api = inject(DatacenterApiService);
+  private readonly ui = inject(UiFeedbackService);
 
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
-  readonly successMessage = signal<string | null>(null);
   readonly companies = signal<Company[]>([]);
 
   readonly editingId = signal<number | null>(null);
@@ -179,7 +177,6 @@ export class CompaniesComponent implements OnInit {
 
   async saveCompany(): Promise<void> {
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       const f = this.form();
       const payload = {
@@ -191,30 +188,39 @@ export class CompaniesComponent implements OnInit {
       const id = this.editingId();
       if (id) {
         await this.api.updateCompany(id, payload);
-        this.successMessage.set('Company bijgewerkt.');
+        this.ui.success('Company bijgewerkt.');
       } else {
         await this.api.createCompany(payload);
-        this.successMessage.set('Company aangemaakt.');
+        this.ui.success('Company aangemaakt.');
       }
       this.resetForm();
       await this.loadCompanies();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Opslaan mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Opslaan mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 
   async deleteCompany(c: Company): Promise<void> {
-    if (!confirm(`Company "${c.name}" verwijderen?`)) {
+    const confirmed = await this.ui.confirm({
+      title: 'Company verwijderen',
+      message: `Weet je zeker dat je company "${c.name}" wilt verwijderen? Dit kan niet ongedaan worden gemaakt.`,
+      confirmText: 'Verwijderen',
+      variant: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       await this.api.deleteCompany(c.id);
-      this.successMessage.set('Company verwijderd.');
+      this.ui.success(`Company "${c.name}" verwijderd.`);
       await this.loadCompanies();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Verwijderen mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Verwijderen mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 }

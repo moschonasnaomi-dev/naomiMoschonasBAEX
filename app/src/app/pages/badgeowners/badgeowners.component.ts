@@ -11,6 +11,7 @@ import {
 import { ApiError } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { DatacenterApiService } from '../../core/services/datacenter-api.service';
+import { UiFeedbackService } from '../../core/services/ui-feedback.service';
 import { buildCsvContent, triggerCsvDownload } from '../../core/utils/csv.util';
 
 function toLocalDateTimeInput(iso: string | null | undefined): string {
@@ -60,9 +61,6 @@ function toLocalDateTimeInput(iso: string | null | undefined): string {
 
     @if (errorMessage()) {
       <div class="alert alert-error">{{ errorMessage() }}</div>
-    }
-    @if (successMessage()) {
-      <div class="alert alert-success">{{ successMessage() }}</div>
     }
 
     <div class="card">
@@ -560,6 +558,7 @@ function toLocalDateTimeInput(iso: string | null | undefined): string {
 })
 export class BadgeownersComponent implements OnInit {
   private readonly api = inject(DatacenterApiService);
+  private readonly ui = inject(UiFeedbackService);
   readonly auth = inject(AuthService);
 
   readonly isSecurity = computed(() => this.auth.role() === 'SECURITY');
@@ -571,7 +570,6 @@ export class BadgeownersComponent implements OnInit {
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly errorMessage = signal<string | null>(null);
-  readonly successMessage = signal<string | null>(null);
   readonly modalError = signal<string | null>(null);
 
   readonly badgeowners = signal<BadgeOwner[]>([]);
@@ -779,7 +777,6 @@ export class BadgeownersComponent implements OnInit {
   async saveBadgeOwner(): Promise<void> {
     this.saving.set(true);
     this.modalError.set(null);
-    this.successMessage.set(null);
 
     try {
       const f = this.form();
@@ -810,7 +807,7 @@ export class BadgeownersComponent implements OnInit {
           payload.password = f.password;
         }
         await this.api.updateBadgeOwner(id, payload);
-        this.successMessage.set('Badgeowner bijgewerkt.');
+        this.ui.success('Badgeowner bijgewerkt.');
       } else {
         const payload: Parameters<DatacenterApiService['createBadgeOwner']>[0] = {
           first_name: f.first_name,
@@ -830,7 +827,7 @@ export class BadgeownersComponent implements OnInit {
           payload.badge_code = f.badge_code.trim();
         }
         await this.api.createBadgeOwner(payload);
-        this.successMessage.set('Nieuwe badgeowner aangemaakt.');
+        this.ui.success('Nieuwe badgeowner aangemaakt.');
       }
 
       this.closeFormModal();
@@ -860,12 +857,11 @@ export class BadgeownersComponent implements OnInit {
 
     this.saving.set(true);
     this.modalError.set(null);
-    this.successMessage.set(null);
 
     try {
       await this.api.updateBadgeOwnerRooms(owner.id, this.selectedModalRoomIds());
       this.roomsModalOwner.set(null);
-      this.successMessage.set('Serverruimte-toewijzing bijgewerkt.');
+      this.ui.success('Serverruimte-toewijzing bijgewerkt.');
       await this.loadAll();
     } catch (err) {
       this.modalError.set(err instanceof ApiError ? err.message : 'Opslaan mislukt.');
@@ -875,22 +871,31 @@ export class BadgeownersComponent implements OnInit {
   }
 
   async quickToggleRevoke(bo: BadgeOwner, targetStatus: BadgeStatus): Promise<void> {
-    const label = targetStatus === 'REVOKED' ? 'direct intrekken (REVOKED)' : 'opnieuw activeren (ACTIVE)';
-    if (!confirm(`Badge ${bo.badge?.badge_code ?? ''} van "${bo.first_name} ${bo.last_name}" ${label}?`)) {
+    const isRevoking = targetStatus === 'REVOKED';
+    const confirmed = await this.ui.confirm({
+      title: isRevoking ? 'Badge direct intrekken' : 'Badge heractiveren',
+      message: isRevoking
+        ? `Weet je zeker dat je badge ${bo.badge?.badge_code ?? ''} van "${bo.first_name} ${bo.last_name}" per direct wilt intrekken (REVOKED)?`
+        : `Badge ${bo.badge?.badge_code ?? ''} van "${bo.first_name} ${bo.last_name}" opnieuw activeren (ACTIVE)?`,
+      confirmText: isRevoking ? 'Direct intrekken' : 'Heractiveren',
+      variant: isRevoking ? 'danger' : 'primary',
+    });
+    if (!confirmed) {
       return;
     }
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       await this.api.updateBadgeOwner(bo.id, { status: targetStatus });
-      this.successMessage.set(
-        targetStatus === 'REVOKED'
-          ? `Badge ${bo.badge?.badge_code ?? ''} is direct ingetrokken.`
-          : `Badge ${bo.badge?.badge_code ?? ''} is opnieuw geactiveerd.`
-      );
+      if (isRevoking) {
+        this.ui.warning(`Badge ${bo.badge?.badge_code ?? ''} is direct ingetrokken.`);
+      } else {
+        this.ui.success(`Badge ${bo.badge?.badge_code ?? ''} is opnieuw geactiveerd.`);
+      }
       await this.loadAll();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Status wijzigen mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Status wijzigen mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 
@@ -928,21 +933,28 @@ export class BadgeownersComponent implements OnInit {
 
     const dateStamp = new Date().toISOString().slice(0, 10);
     triggerCsvDownload(csv, `badgeowners-${dateStamp}.csv`);
-    this.successMessage.set(`${rows.length} badgeowners geëxporteerd naar CSV.`);
+    this.ui.success(`${rows.length} badgeowners geëxporteerd naar CSV.`);
   }
 
   async deleteBadgeOwner(bo: BadgeOwner): Promise<void> {
-    if (!confirm(`Badgeowner "${bo.first_name} ${bo.last_name}" en bijbehorende badge verwijderen?`)) {
+    const confirmed = await this.ui.confirm({
+      title: 'Badgeowner verwijderen',
+      message: `Weet je zeker dat je badgeowner "${bo.first_name} ${bo.last_name}" en bijbehorende badge (${bo.badge?.badge_code ?? '—'}) wilt verwijderen?`,
+      confirmText: 'Verwijderen',
+      variant: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       await this.api.deleteBadgeOwner(bo.id);
-      this.successMessage.set('Badgeowner verwijderd.');
+      this.ui.success(`Badgeowner "${bo.first_name} ${bo.last_name}" verwijderd.`);
       await this.loadAll();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Verwijderen mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Verwijderen mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 }
