@@ -108,17 +108,17 @@ router.post(
       const parsedAddress = parseOptionalString(req.body?.address);
       if (!name || !contactEmail) {
         return res.status(400).json({
-          error: 'Velden name en contact_email zijn verplicht.',
+          error: 'Velden Bedrijfsnaam en Contact e-mailadres zijn verplicht.',
         });
       }
       if (!isValidEmail(contactEmail)) {
         return res.status(400).json({
-          error: 'Ongeldig contact_email formaat.',
+          error: 'Ongeldig formaat voor Contact e-mailadres.',
         });
       }
       if (!parsedPhone.valid || !parsedAddress.valid) {
         return res.status(400).json({
-          error: 'Velden phone en address moeten geldige tekst zijn.',
+          error: 'Velden Telefoonnummer en Adres moeten geldige tekst zijn.',
         });
       }
 
@@ -177,7 +177,7 @@ router.put(
       if (req.body?.phone !== undefined) {
         const parsedPhone = parseOptionalString(req.body.phone);
         if (!parsedPhone.valid) {
-          return res.status(400).json({ error: 'Veld phone moet een geldige tekst zijn.' });
+          return res.status(400).json({ error: 'Veld Telefoonnummer moet een geldige tekst zijn.' });
         }
         phone = parsedPhone.value;
       }
@@ -185,19 +185,19 @@ router.put(
       if (req.body?.address !== undefined) {
         const parsedAddress = parseOptionalString(req.body.address);
         if (!parsedAddress.valid) {
-          return res.status(400).json({ error: 'Veld address moet een geldige tekst zijn.' });
+          return res.status(400).json({ error: 'Veld Adres moet een geldige tekst zijn.' });
         }
         address = parsedAddress.value;
       }
 
       if (!name || !contactEmail) {
         return res.status(400).json({
-          error: 'Velden name en contact_email mogen niet leeg zijn.',
+          error: 'Velden Bedrijfsnaam en Contact e-mailadres mogen niet leeg zijn.',
         });
       }
       if (!isValidEmail(contactEmail)) {
         return res.status(400).json({
-          error: 'Ongeldig contact_email formaat.',
+          error: 'Ongeldig formaat voor Contact e-mailadres.',
         });
       }
 

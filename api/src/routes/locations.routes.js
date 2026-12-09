@@ -101,7 +101,7 @@ datacentersRouter.post(
       const address = parseRequiredString(req.body?.address);
       if (!name || !code || !city || !country || !address) {
         return res.status(400).json({
-          error: 'Velden name, code, city, country en address zijn verplicht.',
+          error: 'Velden Code, Naam, Stad, Land en Adres zijn verplicht.',
         });
       }
 
@@ -164,7 +164,7 @@ datacentersRouter.put(
 
       if (!name || !code || !city || !country || !address) {
         return res.status(400).json({
-          error: 'Velden name, code, city, country en address mogen niet leeg zijn.',
+          error: 'Velden Code, Naam, Stad, Land en Adres mogen niet leeg zijn.',
         });
       }
 
@@ -240,7 +240,7 @@ hallsRouter.get(
       if (req.query.datacenter_id !== undefined) {
         const dcId = parsePositiveInt(req.query.datacenter_id);
         if (!dcId) {
-          return res.status(400).json({ error: 'Ongeldige datacenter_id parameter.' });
+          return res.status(400).json({ error: 'Ongeldige Datacenter-parameter.' });
         }
         conditions.push('h.datacenter_id = ?');
         params.push(dcId);
@@ -322,11 +322,11 @@ hallsRouter.post(
 
       if (!dcId || !name || !code) {
         return res.status(400).json({
-          error: 'Velden datacenter_id, name en code zijn verplicht.',
+          error: 'Velden Datacenter, Zaalcode en Naam zijn verplicht.',
         });
       }
       if (!parsedFloor.valid) {
-        return res.status(400).json({ error: 'Veld floor moet een geldige tekst zijn.' });
+        return res.status(400).json({ error: 'Veld Verdieping moet een geldige tekst zijn.' });
       }
 
       const db = getDb();
@@ -397,14 +397,14 @@ hallsRouter.put(
       if (req.body?.floor !== undefined) {
         const parsedFloor = parseOptionalString(req.body.floor);
         if (!parsedFloor.valid) {
-          return res.status(400).json({ error: 'Veld floor moet een geldige tekst zijn.' });
+          return res.status(400).json({ error: 'Veld Verdieping moet een geldige tekst zijn.' });
         }
         floor = parsedFloor.value;
       }
 
       if (!dcId || !name || !code) {
         return res.status(400).json({
-          error: 'Velden datacenter_id, name en code moeten geldig zijn.',
+          error: 'Velden Datacenter, Zaalcode en Naam moeten geldig zijn.',
         });
       }
 
@@ -524,7 +524,7 @@ serverRoomsRouter.get(
         } else {
           const companyId = parsePositiveInt(req.query.company_id);
           if (!companyId) {
-            return res.status(400).json({ error: 'Ongeldige company_id parameter.' });
+            return res.status(400).json({ error: 'Ongeldige Company-parameter.' });
           }
           conditions.push('sr.company_id = ?');
           params.push(companyId);
@@ -534,7 +534,7 @@ serverRoomsRouter.get(
       if (req.query.hall_id !== undefined) {
         const hallId = parsePositiveInt(req.query.hall_id);
         if (!hallId) {
-          return res.status(400).json({ error: 'Ongeldige hall_id parameter.' });
+          return res.status(400).json({ error: 'Ongeldige Zaal-parameter.' });
         }
         conditions.push('sr.hall_id = ?');
         params.push(hallId);
@@ -543,7 +543,7 @@ serverRoomsRouter.get(
       if (req.query.datacenter_id !== undefined) {
         const dcId = parsePositiveInt(req.query.datacenter_id);
         if (!dcId) {
-          return res.status(400).json({ error: 'Ongeldige datacenter_id parameter.' });
+          return res.status(400).json({ error: 'Ongeldige Datacenter-parameter.' });
         }
         conditions.push('h.datacenter_id = ?');
         params.push(dcId);
@@ -671,11 +671,11 @@ serverRoomsRouter.post(
 
       if (!hallId || !name || !code) {
         return res.status(400).json({
-          error: 'Velden hall_id, name en code zijn verplicht.',
+          error: 'Velden Zaal, Code en Naam zijn verplicht.',
         });
       }
       if (!parsedDescription.valid) {
-        return res.status(400).json({ error: 'Veld description moet een geldige tekst zijn.' });
+        return res.status(400).json({ error: 'Veld Omschrijving moet een geldige tekst zijn.' });
       }
 
       const db = getDb();
@@ -688,7 +688,7 @@ serverRoomsRouter.post(
       if (company_id !== undefined && company_id !== null && company_id !== '') {
         resolvedCompanyId = parsePositiveInt(company_id);
         if (!resolvedCompanyId) {
-          return res.status(400).json({ error: 'Ongeldig company_id.' });
+          return res.status(400).json({ error: 'Ongeldige Toegewezen Company.' });
         }
         const company = db
           .prepare('SELECT id FROM companies WHERE id = ?')
@@ -756,7 +756,7 @@ serverRoomsRouter.put(
       if (req.body?.description !== undefined) {
         const parsedDescription = parseOptionalString(req.body.description);
         if (!parsedDescription.valid) {
-          return res.status(400).json({ error: 'Veld description moet een geldige tekst zijn.' });
+          return res.status(400).json({ error: 'Veld Omschrijving moet een geldige tekst zijn.' });
         }
         description = parsedDescription.value;
       }
@@ -768,7 +768,7 @@ serverRoomsRouter.put(
         } else {
           companyId = parsePositiveInt(req.body.company_id);
           if (!companyId) {
-            return res.status(400).json({ error: 'Ongeldig company_id.' });
+            return res.status(400).json({ error: 'Ongeldige Toegewezen Company.' });
           }
           const company = db.prepare('SELECT id FROM companies WHERE id = ?').get(companyId);
           if (!company) {
@@ -779,7 +779,7 @@ serverRoomsRouter.put(
 
       if (!hallId || !name || !code) {
         return res.status(400).json({
-          error: 'Velden hall_id, name en code moeten geldig zijn.',
+          error: 'Velden Zaal, Code en Naam moeten geldig zijn.',
         });
       }
 
