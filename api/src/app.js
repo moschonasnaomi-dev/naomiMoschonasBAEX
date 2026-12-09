@@ -12,8 +12,10 @@ import usersRoutes from './routes/users.routes.js';
 import badgeownersRoutes from './routes/badgeowners.routes.js';
 import profileRoutes from './routes/profile.routes.js';
 import scannersRoutes from './routes/scanners.routes.js';
+import { authenticateToken, ROLES } from './middleware/auth.js';
 
 const app = express();
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 app.use(
   cors({
@@ -41,6 +43,22 @@ app.use('/api/users', usersRoutes);
 app.use('/api/badgeowners', badgeownersRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/scanners', scannersRoutes);
+
+app.use('/api', (req, res, next) => {
+  if (!MUTATING_METHODS.has(req.method) || !req.headers.authorization) {
+    return next();
+  }
+
+  return authenticateToken(req, res, () => {
+    if (req.user.role === ROLES.SECURITY) {
+      return res.status(403).json({
+        error: 'SECURITY heeft uitsluitend read-only toegang.',
+      });
+    }
+
+    return next();
+  });
+});
 
 // 404 handler
 app.use((req, res) => {
