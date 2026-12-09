@@ -38,12 +38,15 @@
   --tabs-bg: rgba(255, 255, 255, 0.85);
   --tabs-hover-bg: rgba(250, 212, 216, 0.55);
   --table-header-bg: linear-gradient(
-    90deg,
-    rgba(190, 233, 232, 0.35) 0%,
-    rgba(250, 212, 216, 0.32) 100%
+    180deg,
+    #f5f3fa 0%,
+    #edeaf6 100%
   );
-  --table-row-hover: rgba(250, 212, 216, 0.22);
-  --table-divider: rgba(125, 134, 156, 0.18);
+  --table-header-text: #4a516b;
+  --table-header-border: rgba(46, 41, 78, 0.14);
+  --table-header-highlight: rgba(255, 255, 255, 0.85);
+  --table-row-hover: rgba(190, 233, 232, 0.18);
+  --table-divider: rgba(125, 134, 156, 0.16);
 
   --border: rgba(125, 134, 156, 0.28);
   --border-strong: rgba(125, 134, 156, 0.45);
@@ -155,12 +158,15 @@
   --tabs-bg: rgba(29, 25, 52, 0.9);
   --tabs-hover-bg: rgba(198, 15, 123, 0.22);
   --table-header-bg: linear-gradient(
-    90deg,
-    rgba(190, 233, 232, 0.14) 0%,
-    rgba(198, 15, 123, 0.18) 100%
+    180deg,
+    rgba(46, 41, 78, 0.65) 0%,
+    rgba(33, 28, 59, 0.8) 100%
   );
-  --table-row-hover: rgba(190, 233, 232, 0.08);
-  --table-divider: rgba(190, 233, 232, 0.11);
+  --table-header-text: #b8c0dc;
+  --table-header-border: rgba(190, 233, 232, 0.22);
+  --table-header-highlight: rgba(255, 255, 255, 0.06);
+  --table-row-hover: rgba(190, 233, 232, 0.06);
+  --table-divider: rgba(190, 233, 232, 0.1);
 
   --border: rgba(190, 233, 232, 0.16);
   --border-strong: rgba(190, 233, 232, 0.3);
@@ -529,7 +535,7 @@ p {
 /* Tables */
 .table-wrapper {
   overflow-x: auto;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid var(--table-divider);
 }
 
@@ -539,21 +545,28 @@ p {
   font-size: 0.9rem;
 }
 
+.data-table thead {
+  background: var(--table-header-bg);
+  box-shadow: inset 0 1px 0 var(--table-header-highlight);
+}
+
 .data-table th,
 .data-table td {
   text-align: left;
-  padding: 0.8rem 0.9rem;
+  padding: 0.85rem 1rem;
   border-bottom: 1px solid var(--table-divider);
   vertical-align: top;
 }
 
 .data-table th {
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-strong);
-  background: var(--table-header-bg);
+  letter-spacing: 0.07em;
+  color: var(--table-header-text);
+  background: transparent;
+  border-bottom: 1px solid var(--table-header-border);
+  white-space: nowrap;
 }
 
 .data-table tbody tr {
