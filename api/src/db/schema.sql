@@ -122,6 +122,21 @@ CREATE TABLE IF NOT EXISTS access_logs (
   scanned_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Beheer-auditlogboek (Admin Audit Trail): legt wie-wat-wanneer vast voor alle mutaties (ISO 27001 / compliance)
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+  actor_email TEXT NOT NULL, -- Snapshot zodat logs intact blijven als een beheeraccount later verdwijnt
+  actor_role TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id INTEGER NULL,
+  entity_label TEXT NULL,
+  summary TEXT NOT NULL,
+  metadata_json TEXT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Indexen op veelgebruikte filter-, join- en sorteerkolommen voor snelle queries
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 CREATE INDEX IF NOT EXISTS idx_users_company_id ON users(company_id);
@@ -132,3 +147,7 @@ CREATE INDEX IF NOT EXISTS idx_badges_code ON badges(badge_code);
 CREATE INDEX IF NOT EXISTS idx_badges_status ON badges(status);
 CREATE INDEX IF NOT EXISTS idx_badge_server_rooms_room_id ON badge_server_rooms(server_room_id);
 CREATE INDEX IF NOT EXISTS idx_access_logs_scanned_at ON access_logs(scanned_at);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_entity_type ON audit_logs(entity_type);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_id ON audit_logs(actor_id);

@@ -10,6 +10,8 @@ en een Angular frontend in `app/`.
 - **Dashboard & Analytics (`SUPERADMIN`):** 7-daagse scan-activiteit grafiek, toegangsratio donut-chart, top weigeringsredenen, datacenter-bezettingsgraad, **verloop-radar** voor tijdelijke badges (< 7 dagen, met 1-klik +30 dagen verlengen) en **Security Alerts** bij ≥ 3 geweigerde scans binnen 24 uur (met 1-klik Noodstop/Intrekken).
 - **Visuele Datacenter Plattegrond (`SUPERADMIN` & `CLIENT`):** hiërarchische kaartweergave (`Datacenter → Zaal → Serverruimtes/Cages`) met bezettingsstatus, actieve badge-tellers en klikbare cage-inspectie (`GET /api/server-rooms/:id/badges`).
 - **Entry Point Scanner, geavanceerde log-filters & CSV Compliance Export:** live scanner-verificatie (JWT of fysieke `x-scanner-api-key`), server-side logfilters (`search`, `badge_code`, `granted`, `server_room_id`, `from`, `to`), paginatie en Excel-veilige UTF-8 CSV-export (met formula-injection beveiliging) op zowel toegangslogs als badgeowners.
+- **Admin Audit Trail (`SUPERADMIN` & `SECURITY`):** append-only compliance-logboek (`audit_logs`) dat automatisch elke beheermutatie (aanmaken, wijzigen, verwijderen, badge-noodstop `REVOKE_BADGE`, verlenging `EXTEND_BADGE`, ruimtetoewijzing `ASSIGN_ROOMS` en profielupdates) vastlegt met uitvoerder, rol, tijdstip, server-side filters, paginatie en UTF-8 CSV-export.
+- **Interactieve OpenAPI 3.0.3 API-documentatie (`/api/docs` & `/api/openapi.json`):** zelfstandige (100% offline werkende) Swagger/OpenAPI Explorer om alle endpoints live te testen met demo-login (JWT) of `x-scanner-api-key`, plus één-klik download van `openapi.json` voor directe import in Insomnia of Postman.
 - **UX & toegankelijkheid:** Dark / Light mode toggle in de sidebar (indigo/rose/mint thema met `localStorage`-persistentie), automatische uitlog + melding bij verlopen JWT (`401`), eigen bevestigingsmodals & auto-dismissing toast-notificaties, en volledige `Escape`-toets & ARIA-ondersteuning op alle modals.
 
 ## Tech stack & projectstructuur
@@ -26,30 +28,31 @@ en een Angular frontend in `app/`.
 │   │   ├── server.js               # Startpunt van de HTTP-server (gescheiden van app.js voor tests)
 │   │   ├── config/env.js           # .env-configuratie met fail-fast controle in productie
 │   │   ├── db/                     # database.js (SQLite singleton), schema.sql (constraints/indexen), seed.js
+│   │   ├── docs/                   # openapi.js (volledige OpenAPI 3.0.3 specificatie)
 │   │   ├── middleware/             # auth.js (JWT, RBAC, timingSafeEqual API-key) & rate-limit.js (429)
-│   │   ├── routes/                 # REST-routes per domein (auth, locations, companies, users, badgeowners, profile, scanners)
-│   │   ├── utils/badge.helpers.js  # Validatie, effectieve badgestatus, tenant-veilige ruimtekoppelingen & SQLite-foutvertaling
-│   │   └── tests/api.test.js       # 10 end-to-end API-integratietests (node:test)
+│   │   ├── routes/                 # REST-routes per domein (auth, locations, companies, users, badgeowners, profile, scanners, audit, docs)
+│   │   ├── utils/                  # badge.helpers.js & audit.helpers.js (validatie, status, audit-trail & CSV-escaping)
+│   │   └── tests/api.test.js       # 12 end-to-end API-integratietests (node:test)
 │   └── .env.example
 ├── app/
 │   └── src/app/
 │       ├── app.routes.ts           # Routes met functionele auth-, guest- en roleGuards
 │       ├── core/                   # models.ts, guards/, services/ (Api, Auth, DatacenterApi, Theme, UiFeedback), utils/csv.util.ts
-│       ├── layout/shell.component.ts # Zijbalk met rolgebaseerd menu & Dark/Light mode schakelaar
-│       └── pages/                  # login, dashboard, locations, companies, users, badgeowners, scanner, profile
+│       ├── layout/shell.component.ts # Zijbalk met rolgebaseerd menu, API Docs-link & Dark/Light mode schakelaar
+│       └── pages/                  # login, dashboard, locations, companies, users, badgeowners, scanner, audit, profile
 ├── antwoorden.md                   # Uitgewerkte open theorievragen (REST, HTTP-statuscodes, CORS, JWT-opslag)
 └── README.md
 ```
 
 ## Rollenmatrix (RBAC)
 
-| Rol | Dashboard | Locaties & Plattegrond | Companies | Gebruikers | Badgeowners | Scanner / Logs | Profiel |
-|---|---|---|---|---|---|---|---|
-| `SUPERADMIN` | Volledig | Volledig CRUD + Plattegrond | Volledig CRUD | Alle rollen | Volledig CRUD (alle bedrijven) | Scanner-simulator + Logs + CSV | Eigen profiel bewerken |
-| `NOC_ADMIN` | — | Alleen lezen (API voor toewijzing) | Alleen lezen (API) | Alleen `CLIENT`-beheer | Volledig CRUD (alle bedrijven) | — | Eigen profiel bewerken |
-| `SECURITY` | — | — | — | — | Alleen-lezen + CSV | Alleen Logs + CSV (geen scans) | Alleen-lezen |
-| `CLIENT` | — | Plattegrond (eigen bedrijf) | Eigen bedrijf (API) | — | CRUD binnen eigen bedrijf | — | Eigen profiel bewerken |
-| `BADGEOWNER` | — | — | — | — | — | — | Eigen profiel bewerken + eigen badge (read-only) |
+| Rol | Dashboard | Locaties & Plattegrond | Companies | Gebruikers | Badgeowners | Scanner / Logs | Audit Trail | Profiel |
+|---|---|---|---|---|---|---|---|---|
+| `SUPERADMIN` | Volledig | Volledig CRUD + Plattegrond | Volledig CRUD | Alle rollen | Volledig CRUD (alle bedrijven) | Scanner-simulator + Logs + CSV | Alleen-lezen + CSV | Eigen profiel bewerken |
+| `NOC_ADMIN` | — | Alleen lezen (API voor toewijzing) | Alleen lezen (API) | Alleen `CLIENT`-beheer | Volledig CRUD (alle bedrijven) | — | — | Eigen profiel bewerken |
+| `SECURITY` | — | — | — | — | Alleen-lezen + CSV | Alleen Logs + CSV (geen scans) | Alleen-lezen + CSV | Alleen-lezen |
+| `CLIENT` | — | Plattegrond (eigen bedrijf) | Eigen bedrijf (API) | — | CRUD binnen eigen bedrijf | — | — | Eigen profiel bewerken |
+| `BADGEOWNER` | — | — | — | — | — | — | — | Eigen profiel bewerken + eigen badge (read-only) |
 
 ## Benodigdheden
 
@@ -157,11 +160,13 @@ teruggestuurd. Een onbekende route of niet-ondersteunde methode geeft normaal
 ingelogde `SECURITY`-gebruiker `403`. De publieke login blijft beschikbaar;
 scannerverificatie blijft beschikbaar voor een geldige apparaat-API-key.
 
-### Health en authenticatie
+### Health, OpenAPI Docs en authenticatie
 
 | Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
 |---|---|---:|---|
 | `GET /health` | Geen | `200` | — |
+| `GET /docs` | Geen (interactieve OpenAPI / Swagger Explorer in de browser) | `200` | — |
+| `GET /openapi.json` | Geen (OpenAPI 3.0.3 JSON voor Insomnia/Postman) | `200` | — |
 | `POST /auth/login` | `email`, `password` (beide verplicht) | `200` | `400` ontbrekende/ongeldige velden; `401` onjuiste inloggegevens; `403` gedeactiveerd account; `429` te veel inlogpogingen (rate limit) |
 | `GET /auth/me` | Geen | `200` | `401` ongeldig/ontbrekend token; `403` gedeactiveerd account |
 
@@ -276,9 +281,20 @@ serverruimte geeft `404`. De leesendpoints `GET /scanners/logs`,
 `GET /scanners/logs/export` en `GET /scanners/analytics` zijn beschikbaar voor
 `SUPERADMIN` en `SECURITY`.
 
+### Admin Audit Trail
+
+Uitsluitend leesbare (append-only) endpoints voor `SUPERADMIN` en `SECURITY` die
+alle beheermutaties vastleggen (`CREATE`, `UPDATE`, `DELETE`, `REVOKE_BADGE`,
+`EXTEND_BADGE`, `ASSIGN_ROOMS`, `UPDATE_PROFILE`).
+
+| Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
+|---|---|---:|---|
+| `GET /audit-logs` | Optionele queryparameters `limit` (max 200; default 50), `offset`, `action`, `entity_type`, `actor_role`, `search`, `from`, `to` | `200` | `400` ongeldige filter; `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
+| `GET /audit-logs/export` | Zelfde filterparameters als `GET /audit-logs`; retourneert `text/csv` | `200` | `400` ongeldige filter; `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
+
 ## Tests en build
 
-De backend bevat **10 end-to-end integratietests** (`api/src/tests/api.test.js` via `node:test` tegen een geïsoleerde testdatabase); de frontend bevat **19 unit-tests** verdeeld over 6 testbestanden (`Vitest` + `happy-dom`).
+De backend bevat **12 end-to-end integratietests** (`api/src/tests/api.test.js` via `node:test` tegen een geïsoleerde testdatabase); de frontend bevat **22 unit-tests** verdeeld over 7 testbestanden (`Vitest` + `happy-dom`).
 
 ```powershell
 cd api
