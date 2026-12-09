@@ -1,0 +1,430 @@
+import bcrypt from 'bcryptjs';
+import { initializeDatabase, closeDatabase } from './database.js';
+import { env } from '../config/env.js';
+
+const DEFAULT_PASSWORD = 'Password123!';
+
+function daysFromNowIso(days) {
+  const date = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  return date.toISOString();
+}
+
+function seed() {
+  const db = initializeDatabase();
+  const passwordHash = bcrypt.hashSync(DEFAULT_PASSWORD, 10);
+
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec(`
+    DELETE FROM access_logs;
+    DELETE FROM badge_server_rooms;
+    DELETE FROM badges;
+    DELETE FROM server_rooms;
+    DELETE FROM halls;
+    DELETE FROM datacenters;
+    DELETE FROM users;
+    DELETE FROM companies;
+    DELETE FROM sqlite_sequence;
+  `);
+  db.exec('PRAGMA foreign_keys = ON;');
+
+  // 1. Companies
+  const insertCompany = db.prepare(`
+    INSERT INTO companies (name, contact_email, phone, address)
+    VALUES (?, ?, ?, ?)
+  `);
+
+  const cloudCoreId = Number(
+    insertCompany.run(
+      'CloudCore NV',
+      'infra@cloudcore.example',
+      '+31 20 555 0101',
+      'Science Park 400, Amsterdam'
+    ).lastInsertRowid
+  );
+
+  const finSecureId = Number(
+    insertCompany.run(
+      'FinSecure BV',
+      'operations@finsecure.example',
+      '+32 2 555 0202',
+      'Louizalaan 120, Brussel'
+    ).lastInsertRowid
+  );
+
+  // 2. Datacenters
+  const insertDatacenter = db.prepare(`
+    INSERT INTO datacenters (name, code, city, country, address)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+
+  const dcAmsId = Number(
+    insertDatacenter.run(
+      'Amsterdam North DC',
+      'DC-AMS-01',
+      'Amsterdam',
+      'Nederland',
+      'Datacenterweg 12, 1033 Amsterdam'
+    ).lastInsertRowid
+  );
+
+  const dcBruId = Number(
+    insertDatacenter.run(
+      'Brussels South DC',
+      'DC-BRU-01',
+      'Brussel',
+      'België',
+      'Industrielaan 88, 1070 Brussel'
+    ).lastInsertRowid
+  );
+
+  // 3. Zalen (Halls)
+  const insertHall = db.prepare(`
+    INSERT INTO halls (datacenter_id, name, code, floor)
+    VALUES (?, ?, ?, ?)
+  `);
+
+  const amsHallAId = Number(insertHall.run(dcAmsId, 'Zaal A', 'AMS1-HA', 'Verdieping 1').lastInsertRowid);
+  const amsHallBId = Number(insertHall.run(dcAmsId, 'Zaal B', 'AMS1-HB', 'Verdieping 2').lastInsertRowid);
+  const bruHallAId = Number(insertHall.run(dcBruId, 'Zaal A', 'BRU1-HA', 'Begane grond').lastInsertRowid);
+  const bruHallBId = Number(insertHall.run(dcBruId, 'Zaal B', 'BRU1-HB', 'Verdieping 1').lastInsertRowid);
+
+  // 4. Serverruimtes (elke company verspreid over meerdere zalen & datacenters)
+  const insertServerRoom = db.prepare(`
+    INSERT INTO server_rooms (hall_id, company_id, name, code, description)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+
+  const ccAmsHaSr1 = Number(
+    insertServerRoom.run(
+      amsHallAId,
+      cloudCoreId,
+      'CloudCore Primary Cage',
+      'AMS1-HA-SR01',
+      'Primaire productieracks CloudCore'
+    ).lastInsertRowid
+  );
+
+  const ccAmsHbSr1 = Number(
+    insertServerRoom.run(
+      amsHallBId,
+      cloudCoreId,
+      'CloudCore Storage Cage',
+      'AMS1-HB-SR01',
+      'Storage- en back-upcluster CloudCore'
+    ).lastInsertRowid
+  );
+
+  const ccBruHaSr1 = Number(
+    insertServerRoom.run(
+      bruHallAId,
+      cloudCoreId,
+      'CloudCore EU-South Cage',
+      'BRU1-HA-SR01',
+      'Redundante failover-omgeving Brussel'
+    ).lastInsertRowid
+  );
+
+  const fsAmsHaSr2 = Number(
+    insertServerRoom.run(
+      amsHallAId,
+      finSecureId,
+      'FinSecure Core Banking Room',
+      'AMS1-HA-SR02',
+      'Hoogbeveiligde transactieservers Amsterdam'
+    ).lastInsertRowid
+  );
+
+  const fsBruHaSr2 = Number(
+    insertServerRoom.run(
+      bruHallAId,
+      finSecureId,
+      'FinSecure DR Room',
+      'BRU1-HA-SR02',
+      'Disaster Recovery omgeving FinSecure'
+    ).lastInsertRowid
+  );
+
+  const fsBruHbSr1 = Number(
+    insertServerRoom.run(
+      bruHallBId,
+      finSecureId,
+      'FinSecure Compliance Vault',
+      'BRU1-HB-SR01',
+      'Audit- en compliance-infrastructuur'
+    ).lastInsertRowid
+  );
+
+  // Extra nog niet toegewezen serverruimte voor Superadmin beheer
+  insertServerRoom.run(
+    amsHallBId,
+    null,
+    'Beschikbare Cage B2',
+    'AMS1-HB-SR02',
+    'Vrije serverruimte beschikbaar voor toewijzing'
+  );
+
+  // 5. Gebruikers (alle rollen)
+  const insertUser = db.prepare(`
+    INSERT INTO users (email, password_hash, role, first_name, last_name, phone, company_id, is_active)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const superadminId = Number(
+    insertUser.run(
+      'superadmin@datacenter.local',
+      passwordHash,
+      'SUPERADMIN',
+      'Elena',
+      'Vos',
+      '+31 6 1000 0001',
+      null,
+      1
+    ).lastInsertRowid
+  );
+
+  insertUser.run(
+    'noc@datacenter.local',
+    passwordHash,
+    'NOC_ADMIN',
+    'Bram',
+    'Koster',
+    '+31 6 1000 0002',
+    null,
+    1
+  );
+
+  insertUser.run(
+    'security@datacenter.local',
+    passwordHash,
+    'SECURITY',
+    'Nadia',
+    'El Mansouri',
+    '+31 6 1000 0003',
+    null,
+    1
+  );
+
+  // Meerdere clients binnen CloudCore NV + 1 client binnen FinSecure BV
+  const clientCc1Id = Number(
+    insertUser.run(
+      'client.cloudcore@datacenter.local',
+      passwordHash,
+      'CLIENT',
+      'Daan',
+      'van Dijk',
+      '+31 6 2000 0001',
+      cloudCoreId,
+      1
+    ).lastInsertRowid
+  );
+
+  insertUser.run(
+    'client2.cloudcore@datacenter.local',
+    passwordHash,
+    'CLIENT',
+    'Sofie',
+    'Mulder',
+    '+31 6 2000 0002',
+    cloudCoreId,
+    1
+  );
+
+  const clientFs1Id = Number(
+    insertUser.run(
+      'client.finsecure@datacenter.local',
+      passwordHash,
+      'CLIENT',
+      'Pieter',
+      'De Smet',
+      '+32 470 00 00 01',
+      finSecureId,
+      1
+    ).lastInsertRowid
+  );
+
+  // Badgeowners
+  const boJanId = Number(
+    insertUser.run(
+      'jan.devries@cloudcore.example',
+      passwordHash,
+      'BADGEOWNER',
+      'Jan',
+      'de Vries',
+      '+31 6 3000 0001',
+      cloudCoreId,
+      1
+    ).lastInsertRowid
+  );
+
+  const boSaraId = Number(
+    insertUser.run(
+      'sara.bakker@cloudcore.example',
+      passwordHash,
+      'BADGEOWNER',
+      'Sara',
+      'Bakker',
+      '+31 6 3000 0002',
+      cloudCoreId,
+      1
+    ).lastInsertRowid
+  );
+
+  const boTomId = Number(
+    insertUser.run(
+      'tom.vermeer@cloudcore.example',
+      passwordHash,
+      'BADGEOWNER',
+      'Tom',
+      'Vermeer',
+      '+31 6 3000 0003',
+      cloudCoreId,
+      1
+    ).lastInsertRowid
+  );
+
+  const boLisaId = Number(
+    insertUser.run(
+      'lisa.peeters@finsecure.example',
+      passwordHash,
+      'BADGEOWNER',
+      'Lisa',
+      'Peeters',
+      '+32 470 00 01 01',
+      finSecureId,
+      1
+    ).lastInsertRowid
+  );
+
+  const boMarkId = Number(
+    insertUser.run(
+      'mark.jansen@finsecure.example',
+      passwordHash,
+      'BADGEOWNER',
+      'Mark',
+      'Jansen',
+      '+32 470 00 01 02',
+      finSecureId,
+      1
+    ).lastInsertRowid
+  );
+
+  // 6. Badges (langdurig, actief tijdelijk, verlopen tijdelijk, en ingetrokken)
+  const insertBadge = db.prepare(`
+    INSERT INTO badges (user_id, badge_code, badge_type, status, valid_from, valid_until, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const badgeJanId = Number(
+    insertBadge.run(
+      boJanId,
+      'BDG-CC-1001',
+      'PERMANENT',
+      'ACTIVE',
+      daysFromNowIso(-90),
+      null,
+      clientCc1Id
+    ).lastInsertRowid
+  );
+
+  const badgeSaraId = Number(
+    insertBadge.run(
+      boSaraId,
+      'BDG-CC-1002',
+      'TEMPORARY',
+      'ACTIVE',
+      daysFromNowIso(-2),
+      daysFromNowIso(30),
+      clientCc1Id
+    ).lastInsertRowid
+  );
+
+  const badgeTomId = Number(
+    insertBadge.run(
+      boTomId,
+      'BDG-CC-1003',
+      'TEMPORARY',
+      'ACTIVE',
+      daysFromNowIso(-30),
+      daysFromNowIso(-5),
+      clientCc1Id
+    ).lastInsertRowid
+  );
+
+  const badgeLisaId = Number(
+    insertBadge.run(
+      boLisaId,
+      'BDG-FS-2001',
+      'PERMANENT',
+      'ACTIVE',
+      daysFromNowIso(-120),
+      null,
+      clientFs1Id
+    ).lastInsertRowid
+  );
+
+  const badgeMarkId = Number(
+    insertBadge.run(
+      boMarkId,
+      'BDG-FS-2002',
+      'PERMANENT',
+      'REVOKED',
+      daysFromNowIso(-60),
+      null,
+      clientFs1Id
+    ).lastInsertRowid
+  );
+
+  // 7. Toegang tot serverruimtes (veel-op-veel: niet elke badgeowner heeft alle ruimtes van de company)
+  const insertBadgeRoom = db.prepare(`
+    INSERT INTO badge_server_rooms (badge_id, server_room_id, granted_by)
+    VALUES (?, ?, ?)
+  `);
+
+  // Jan (CloudCore): toegang tot 2 van de 3 CloudCore ruimtes (AMS1-HA-SR01 & BRU1-HA-SR01)
+  insertBadgeRoom.run(badgeJanId, ccAmsHaSr1, clientCc1Id);
+  insertBadgeRoom.run(badgeJanId, ccBruHaSr1, clientCc1Id);
+
+  // Sara (CloudCore, tijdelijk actief): alleen toegang tot AMS1-HA-SR01
+  insertBadgeRoom.run(badgeSaraId, ccAmsHaSr1, clientCc1Id);
+
+  // Tom (CloudCore, tijdelijk verlopen): was toegewezen aan AMS1-HB-SR01
+  insertBadgeRoom.run(badgeTomId, ccAmsHbSr1, clientCc1Id);
+
+  // Lisa (FinSecure): toegang tot 2 van de 3 FinSecure ruimtes (AMS1-HA-SR02 & BRU1-HB-SR01)
+  insertBadgeRoom.run(badgeLisaId, fsAmsHaSr2, clientFs1Id);
+  insertBadgeRoom.run(badgeLisaId, fsBruHbSr1, clientFs1Id);
+
+  // Mark (FinSecure, ingetrokken): had toegang tot BRU1-HA-SR02
+  insertBadgeRoom.run(badgeMarkId, fsBruHaSr2, clientFs1Id);
+
+  // 8. Voorbeeld scanner logs
+  const insertLog = db.prepare(`
+    INSERT INTO access_logs (badge_code, badge_id, server_room_id, granted, reason)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+
+  insertLog.run('BDG-CC-1001', badgeJanId, ccAmsHaSr1, 1, 'Toegang verleend');
+  insertLog.run('BDG-CC-1003', badgeTomId, ccAmsHbSr1, 0, 'Badge is verlopen');
+  insertLog.run('BDG-FS-2002', badgeMarkId, fsBruHaSr2, 0, 'Badge is niet actief (REVOKED)');
+
+  // Gebruik superadminId alleen voor audit-referentie indien nodig
+  void superadminId;
+
+  console.log(`Database succesvol geseed op: ${env.dbPath}`);
+  console.log('\nTestaccounts (wachtwoord voor alle accounts: Password123!):');
+  console.log('  SUPERADMIN : superadmin@datacenter.local');
+  console.log('  NOC_ADMIN  : noc@datacenter.local');
+  console.log('  SECURITY   : security@datacenter.local');
+  console.log('  CLIENT (1) : client.cloudcore@datacenter.local   (CloudCore NV)');
+  console.log('  CLIENT (2) : client2.cloudcore@datacenter.local  (CloudCore NV)');
+  console.log('  CLIENT (3) : client.finsecure@datacenter.local   (FinSecure BV)');
+  console.log('  BADGEOWNER : jan.devries@cloudcore.example       (BDG-CC-1001, PERMANENT, ACTIVE)');
+  console.log('  BADGEOWNER : sara.bakker@cloudcore.example       (BDG-CC-1002, TEMPORARY, ACTIVE)');
+  console.log('  BADGEOWNER : tom.vermeer@cloudcore.example       (BDG-CC-1003, TEMPORARY, VERLOPEN)');
+  console.log('  BADGEOWNER : lisa.peeters@finsecure.example      (BDG-FS-2001, PERMANENT, ACTIVE)');
+  console.log('  BADGEOWNER : mark.jansen@finsecure.example       (BDG-FS-2002, PERMANENT, REVOKED)');
+
+  closeDatabase();
+}
+
+seed();
