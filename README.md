@@ -4,6 +4,14 @@ Applicatie voor het beheren van datacenters, serverruimtes, bedrijven,
 badgeowners en toegangscontrole. De repository bevat een Express API in `api/`
 en een Angular frontend in `app/`.
 
+## Belangrijkste functionaliteiten
+
+- **Rolgebaseerde toegangscontrole (RBAC) & tenant-isolatie:** 5 rollen (`SUPERADMIN`, `NOC_ADMIN`, `SECURITY` strikt read-only, `CLIENT` geïsoleerd tot eigen bedrijf en `BADGEOWNER` enkel eigen profiel).
+- **Dashboard & Analytics (`SUPERADMIN`):** 7-daagse scan-activiteit grafiek, toegangsratio donut-chart, top weigeringsredenen, datacenter-bezettingsgraad, **verloop-radar** voor tijdelijke badges (< 7 dagen, met 1-klik +30 dagen verlengen) en **Security Alerts** bij ≥ 3 geweigerde scans binnen 24 uur (met 1-klik Noodstop/Intrekken).
+- **Visuele Datacenter Plattegrond (`SUPERADMIN` & `CLIENT`):** hiërarchische kaartweergave (`Datacenter → Zaal → Serverruimtes/Cages`) met bezettingsstatus, actieve badge-tellers en klikbare cage-inspectie (`GET /api/server-rooms/:id/badges`).
+- **Entry Point Scanner, geavanceerde log-filters & CSV Compliance Export:** live scanner-verificatie (JWT of fysieke `x-scanner-api-key`), server-side logfilters (`search`, `badge_code`, `granted`, `server_room_id`, `from`, `to`), paginatie en Excel-veilige UTF-8 CSV-export (met formula-injection beveiliging) op zowel toegangslogs als badgeowners.
+- **UX & toegankelijkheid:** Dark / Light mode toggle in de sidebar (indigo/rose/mint thema met `localStorage`-persistentie), automatische uitlog + melding bij verlopen JWT (`401`), eigen bevestigingsmodals & auto-dismissing toast-notificaties, en volledige `Escape`-toets & ARIA-ondersteuning op alle modals.
+
 ## Benodigdheden
 
 - Node.js 22 LTS (de backend gebruikt de ingebouwde `node:sqlite` module)
@@ -62,9 +70,11 @@ gebruiken uitsluitend voor lokale ontwikkeling het wachtwoord `Password123!`.
 | Badgeowner (Actief, langdurig) | `jan.devries@cloudcore.example` | `Password123!` | Badge `BDG-CC-1001` (enkel eigen profiel aanpassen) |
 
 De seed bevat daarnaast extra testbadges voor de entry point scanner
-(`BDG-CC-1002` tijdelijk actief, `BDG-CC-1003` tijdelijk verlopen,
-`BDG-FS-2001` actief en `BDG-FS-2002` ingetrokken/`REVOKED`). Wijzig of
-gebruik de ontwikkelwachtwoorden niet voor productie.
+(`BDG-CC-1002` tijdelijk actief en verloopt over 4 dagen voor de verloop-radar,
+`BDG-CC-1003` tijdelijk verlopen, `BDG-FS-2001` actief en `BDG-FS-2002`
+ingetrokken/`REVOKED`) plus 7 dagen aan voorbeeld-toegangslogs inclusief
+verdachte weigeringspatronen voor het dashboard. Wijzig of gebruik de
+ontwikkelwachtwoorden niet voor productie.
 
 ### Configuratie
 
@@ -273,3 +283,4 @@ Angular CLI-documentatie de [Angular CLI-handleiding](https://angular.dev/tools/
 1. **Strikte `403` read-only afhandeling voor `SECURITY` (`api/src/app.js`, `api/src/routes/profile.routes.js`, `api/src/routes/scanners.routes.js`):** De eerste AI-implementatie liet `SECURITY` nog `POST /api/scanners/verify` en `PUT /api/profile` uitvoeren en gaf `404` op `PATCH`-requests. Ik heb een centrale middleware in `api/src/app.js` toegevoegd die alle muterende HTTP-methoden (`POST`/`PUT`/`PATCH`/`DELETE`) voor `SECURITY` hard blokkeert met `403`, en regressietests in `api/src/tests/api.test.js` toegevoegd zodat dit bij latere wijzigingen gegarandeerd blijft werken.
 2. **Aanscherpen van `NOC_ADMIN` rechten en oplossen van de login redirect-loop (`api/src/routes/locations.routes.js`, `app/src/app/app.routes.ts`, `app/src/app/core/services/auth.service.ts`):** Na het beperken van `/dashboard` tot `SUPERADMIN` stuurde de gegenereerde `getDefaultRoute()` een ingelogde `NOC_ADMIN` nog steeds naar `/dashboard`, wat een oneindige redirect-loop veroorzaakte. Ik heb de standaardroute voor `NOC_ADMIN` aangepast naar `/badgeowners` en verouderde UI-teksten in `login.component.ts` en `locations.component.ts` opgeschoond.
 3. **Behoud van fysieke scanner-API-key naast strengere gebruikersrollen (`api/src/routes/scanners.routes.js`):** Bij het aanscherpen van de rollen op `POST /api/scanners/verify` heb ik bewust de aparte `x-scanner-api-key` authenticatie voor fysieke entry point scanners behouden, zodat deurscanners zonder gebruikersaccount blijven werken terwijl gebruikersrollen strikt beperkt blijven.
+4. **Uitbreiding naar productieklare UX, analytics, plattegrond, compliance-export & frontend unit-tests:** Op basis van code-review heb ik de applicatie verder uitgebreid met dashboard-analytics (pure SVG/CSS grafieken, verloop-radar, security alerts met 1-klik noodstop), een visuele datacenter-plattegrond met cage-inspectie, server-side logfilters met paginatie en formula-injection-veilige CSV-export, een indigo/rose/mint Dark/Light mode toggle, automatische `401`-uitlog met sessiemelding, eigen bevestigingsmodals met `Escape`/ARIA-ondersteuning en toast-notificaties, én een Vitest + `happy-dom` Angular unit-testsuite (18 frontend-tests naast 9 backend-integratietests).
