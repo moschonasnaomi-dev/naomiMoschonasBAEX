@@ -1,10 +1,16 @@
 import { DatePipe } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { AccessLog, ScannerVerifyResult, ServerRoom } from '../../core/models';
+import {
+  AccessLog,
+  AccessLogFilters,
+  ScannerVerifyResult,
+  ServerRoom,
+} from '../../core/models';
 import { ApiError } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { DatacenterApiService } from '../../core/services/datacenter-api.service';
+import { triggerCsvDownload } from '../../core/utils/csv.util';
 
 @Component({
   selector: 'app-scanner',
@@ -12,162 +18,279 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
   template: `
     <div class="page-header">
       <div>
-        <h1>{{ auth.hasRole('SUPERADMIN') ? 'Entry Point Scanner Simulator' : 'Toegangslogs' }}</h1>
+        <h1>{{ auth.hasRole('SUPERADMIN') ? 'Entry Point Scanner Simulator' : 'Toegangslogs & Compliance' }}</h1>
         <p class="page-subtitle">
           @if (auth.hasRole('SUPERADMIN')) {
-            Test live het backend-endpoint <span class="mono">POST /api/scanners/verify</span> voor elke badge en serverruimte.
+            Test live <span class="mono">POST /api/scanners/verify</span>, filter toegangslogs en exporteer compliance-rapporten.
           } @else {
-            Alleen-lezen overzicht van recente badge-scans aan de serverruimtes.
+            Alleen-lezen overzicht van badge-scans met geavanceerde filters en CSV compliance-export.
           }
         </p>
       </div>
-      <button type="button" class="btn btn-secondary" (click)="loadData()" [disabled]="loading()">
-        {{ loading() ? 'Laden...' : 'Logs vernieuwen' }}
-      </button>
+      <div class="header-actions">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          (click)="exportCsv()"
+          [disabled]="exporting() || totalLogs() === 0"
+        >
+          {{ exporting() ? 'Exporteren...' : 'Exporteer CSV' }}
+        </button>
+        <button type="button" class="btn btn-secondary" (click)="loadData()" [disabled]="loading()">
+          {{ loading() ? 'Laden...' : 'Logs vernieuwen' }}
+        </button>
+      </div>
     </div>
 
     @if (errorMessage()) {
       <div class="alert alert-error">{{ errorMessage() }}</div>
+    }
+    @if (infoMessage()) {
+      <div class="alert alert-success">{{ infoMessage() }}</div>
     }
 
     @if (auth.hasRole('SUPERADMIN')) {
       <div class="card">
         <h2 class="card-title" style="margin-bottom: 1rem;">Badge scannen aan serverruimte</h2>
 
-      <form (ngSubmit)="runScan()">
-        <div class="form-grid">
-          <div class="form-group">
-            <label for="badgeCode">Badge-code *</label>
-            <input
-              id="badgeCode"
-              name="badgeCode"
-              class="form-control mono"
-              required
-              placeholder="BDG-CC-1001"
-              [ngModel]="badgeCode()"
-              (ngModelChange)="badgeCode.set($event)"
-            />
-          </div>
-
-          <div class="form-group">
-            <label for="roomCode">Serverruimte-code *</label>
-            @if (serverRooms().length > 0) {
-              <select
-                id="roomCode"
-                name="roomCode"
-                class="form-control"
-                required
-                [ngModel]="serverRoomCode()"
-                (ngModelChange)="serverRoomCode.set($event)"
-              >
-                <option value="" disabled>Kies een serverruimte...</option>
-                @for (room of serverRooms(); track room.id) {
-                  <option [value]="room.code">
-                    {{ room.code }} — {{ room.name }} ({{ room.datacenter_code }} / {{ room.hall_name }})
-                  </option>
-                }
-              </select>
-            } @else {
+        <form (ngSubmit)="runScan()">
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="badgeCode">Badge-code *</label>
               <input
-                id="roomCode"
-                name="roomCode"
+                id="badgeCode"
+                name="badgeCode"
                 class="form-control mono"
                 required
-                placeholder="AMS1-HA-SR01"
-                [ngModel]="serverRoomCode()"
-                (ngModelChange)="serverRoomCode.set($event)"
+                placeholder="BDG-CC-1001"
+                [ngModel]="badgeCode()"
+                (ngModelChange)="badgeCode.set($event)"
               />
-            }
+            </div>
+
+            <div class="form-group">
+              <label for="roomCode">Serverruimte-code *</label>
+              @if (serverRooms().length > 0) {
+                <select
+                  id="roomCode"
+                  name="roomCode"
+                  class="form-control"
+                  required
+                  [ngModel]="serverRoomCode()"
+                  (ngModelChange)="serverRoomCode.set($event)"
+                >
+                  <option value="" disabled>Kies een serverruimte...</option>
+                  @for (room of serverRooms(); track room.id) {
+                    <option [value]="room.code">
+                      {{ room.code }} — {{ room.name }} ({{ room.datacenter_code }} / {{ room.hall_name }})
+                    </option>
+                  }
+                </select>
+              } @else {
+                <input
+                  id="roomCode"
+                  name="roomCode"
+                  class="form-control mono"
+                  required
+                  placeholder="AMS1-HA-SR01"
+                  [ngModel]="serverRoomCode()"
+                  (ngModelChange)="serverRoomCode.set($event)"
+                />
+              }
+            </div>
           </div>
+
+          <div class="preset-bar">
+            <span class="muted" style="font-weight: 600;">Snelle testscenario's:</span>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              (click)="setScenario('BDG-CC-1001', 'AMS1-HA-SR01')"
+            >
+              Actief + Toegang (OK)
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              (click)="setScenario('BDG-CC-1001', 'AMS1-HB-SR01')"
+            >
+              Actief + Niet toegewezen
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              (click)="setScenario('BDG-CC-1002', 'AMS1-HA-SR01')"
+            >
+              Tijdelijk Geldig (OK)
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              (click)="setScenario('BDG-CC-1003', 'AMS1-HB-SR01')"
+            >
+              Tijdelijk Verlopen
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              (click)="setScenario('BDG-FS-2002', 'BRU1-HA-SR02')"
+            >
+              Ingetrokken (REVOKED)
+            </button>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" [disabled]="scanning()">
+              {{ scanning() ? 'Verifiëren...' : 'Scan uitvoeren' }}
+            </button>
+          </div>
+        </form>
+
+        @if (lastResult(); as result) {
+          <div
+            class="scan-verdict"
+            [class.verdict-granted]="result.granted"
+            [class.verdict-denied]="!result.granted"
+          >
+            <div class="verdict-header">
+              <span class="verdict-title">
+                {{ result.granted ? 'TOEGANG VERLEEND' : 'TOEGANG GEWEIGERD' }}
+              </span>
+              <span class="mono verdict-code">{{ result.code }}</span>
+            </div>
+            <p class="verdict-reason">{{ result.reason }}</p>
+
+            <div class="verdict-details">
+              @if (result.badgeowner; as owner) {
+                <div>
+                  <strong>Badgeowner:</strong> {{ owner.first_name }} {{ owner.last_name }}
+                  ({{ owner.company_name }})
+                </div>
+              }
+              @if (result.badge; as badge) {
+                <div>
+                  <strong>Badge:</strong> <span class="mono">{{ badge.badge_code }}</span> —
+                  {{ badge.badge_type }} ({{ badge.effective_status }})
+                </div>
+              }
+              @if (result.server_room; as room) {
+                <div>
+                  <strong>Locatie:</strong> {{ room.datacenter_name }} → {{ room.hall_name }} →
+                  <span class="mono">{{ room.code }}</span> ({{ room.name }})
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    }
+
+    <!-- TOEGANGSLOGS MET FILTERS, PAGINATIE & CSV EXPORT -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Toegangslogs</h2>
+          <span class="muted">
+            {{ totalLogs() }} {{ totalLogs() === 1 ? 'resultaat' : 'resultaten' }} gevonden
+            @if (hasActiveFilters()) {
+              (gefilterd)
+            }
+          </span>
+        </div>
+        <div class="header-actions">
+          @if (hasActiveFilters()) {
+            <button type="button" class="btn btn-secondary btn-sm" (click)="resetFilters()">
+              Filters wissen
+            </button>
+          }
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            (click)="exportCsv()"
+            [disabled]="exporting() || totalLogs() === 0"
+          >
+            {{ exporting() ? 'Exporteren...' : 'Exporteer gefilterde CSV' }}
+          </button>
+        </div>
+      </div>
+
+      <form class="log-filter-grid" (ngSubmit)="applyFilters()">
+        <div class="form-group">
+          <label for="logSearch">Zoeken (badge, naam, bedrijf, ruimte, reden)</label>
+          <input
+            id="logSearch"
+            name="logSearch"
+            class="form-control"
+            placeholder="Bijv. BDG-CC, verlopen, CloudCore..."
+            [ngModel]="filterSearch()"
+            (ngModelChange)="filterSearch.set($event)"
+          />
         </div>
 
-        <div class="preset-bar">
-          <span class="muted" style="font-weight: 600;">Snelle testscenario's:</span>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            (click)="setScenario('BDG-CC-1001', 'AMS1-HA-SR01')"
+        <div class="form-group">
+          <label for="logGranted">Resultaat</label>
+          <select
+            id="logGranted"
+            name="logGranted"
+            class="form-control"
+            [ngModel]="filterGranted()"
+            (ngModelChange)="filterGranted.set($event); applyFilters()"
           >
-            Actief + Toegang (OK)
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            (click)="setScenario('BDG-CC-1001', 'AMS1-HB-SR01')"
-          >
-            Actief + Niet toegewezen
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            (click)="setScenario('BDG-CC-1002', 'AMS1-HA-SR01')"
-          >
-            Tijdelijk Geldig (OK)
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            (click)="setScenario('BDG-CC-1003', 'AMS1-HB-SR01')"
-          >
-            Tijdelijk Verlopen
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            (click)="setScenario('BDG-FS-2002', 'BRU1-HA-SR02')"
-          >
-            Ingetrokken (REVOKED)
-          </button>
+            <option value="">Alle resultaten</option>
+            <option value="true">Alleen verleend</option>
+            <option value="false">Alleen geweigerd</option>
+          </select>
         </div>
 
-        <div class="form-actions">
-          <button type="submit" class="btn btn-primary" [disabled]="scanning()">
-            {{ scanning() ? 'Verifiëren...' : 'Scan uitvoeren' }}
+        @if (serverRooms().length > 0) {
+          <div class="form-group">
+            <label for="logRoom">Serverruimte</label>
+            <select
+              id="logRoom"
+              name="logRoom"
+              class="form-control"
+              [ngModel]="filterRoomId()"
+              (ngModelChange)="filterRoomId.set($event); applyFilters()"
+            >
+              <option value="">Alle serverruimtes</option>
+              @for (room of serverRooms(); track room.id) {
+                <option [value]="room.id">{{ room.code }} — {{ room.name }}</option>
+              }
+            </select>
+          </div>
+        }
+
+        <div class="form-group">
+          <label for="logFrom">Vanaf datum</label>
+          <input
+            id="logFrom"
+            name="logFrom"
+            type="date"
+            class="form-control"
+            [ngModel]="filterFrom()"
+            (ngModelChange)="filterFrom.set($event); applyFilters()"
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="logTo">Tot en met datum</label>
+          <input
+            id="logTo"
+            name="logTo"
+            type="date"
+            class="form-control"
+            [ngModel]="filterTo()"
+            (ngModelChange)="filterTo.set($event); applyFilters()"
+          />
+        </div>
+
+        <div class="form-group filter-submit-col">
+          <button type="submit" class="btn btn-secondary" [disabled]="loading()">
+            Zoeken
           </button>
         </div>
       </form>
 
-      @if (lastResult(); as result) {
-        <div
-          class="scan-verdict"
-          [class.verdict-granted]="result.granted"
-          [class.verdict-denied]="!result.granted"
-        >
-          <div class="verdict-header">
-            <span class="verdict-title">
-              {{ result.granted ? 'TOEGANG VERLEEND' : 'TOEGANG GEWEIGERD' }}
-            </span>
-            <span class="mono verdict-code">{{ result.code }}</span>
-          </div>
-          <p class="verdict-reason">{{ result.reason }}</p>
-
-          <div class="verdict-details">
-            @if (result.badgeowner; as owner) {
-              <div>
-                <strong>Badgeowner:</strong> {{ owner.first_name }} {{ owner.last_name }}
-                ({{ owner.company_name }})
-              </div>
-            }
-            @if (result.badge; as badge) {
-              <div>
-                <strong>Badge:</strong> <span class="mono">{{ badge.badge_code }}</span> —
-                {{ badge.badge_type }} ({{ badge.effective_status }})
-              </div>
-            }
-            @if (result.server_room; as room) {
-              <div>
-                <strong>Locatie:</strong> {{ room.datacenter_name }} → {{ room.hall_name }} →
-                <span class="mono">{{ room.code }}</span> ({{ room.name }})
-              </div>
-            }
-          </div>
-        </div>
-      }
-      </div>
-    }
-
-    <div class="card">
-      <h2 class="card-title" style="margin-bottom: 1rem;">Recente Toegangslogs</h2>
       <div class="table-wrapper">
         <table class="data-table">
           <thead>
@@ -216,15 +339,70 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
               </tr>
             } @empty {
               <tr>
-                <td colspan="6" class="muted">Nog geen toegangslogs aanwezig.</td>
+                <td colspan="6" class="muted">
+                  Geen toegangslogs gevonden voor de gekozen filters.
+                </td>
               </tr>
             }
           </tbody>
         </table>
       </div>
+
+      <!-- PAGINATIE -->
+      <div class="pagination-bar">
+        <div class="muted">
+          @if (totalLogs() > 0) {
+            Toont {{ pageStart() }}–{{ pageEnd() }} van {{ totalLogs() }} logs
+          } @else {
+            0 logs
+          }
+        </div>
+
+        <div class="pagination-controls">
+          <label class="page-size-label muted">
+            Per pagina:
+            <select
+              class="form-control page-size-select"
+              [ngModel]="pageSize()"
+              (ngModelChange)="changePageSize(+$event)"
+            >
+              <option [ngValue]="15">15</option>
+              <option [ngValue]="30">30</option>
+              <option [ngValue]="50">50</option>
+            </select>
+          </label>
+
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="currentPage() <= 1 || loading()"
+            (click)="goToPage(currentPage() - 1)"
+          >
+            Vorige
+          </button>
+          <span class="page-indicator">
+            Pagina {{ currentPage() }} / {{ totalPages() }}
+          </span>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            [disabled]="currentPage() >= totalPages() || loading()"
+            (click)="goToPage(currentPage() + 1)"
+          >
+            Volgende
+          </button>
+        </div>
+      </div>
     </div>
   `,
   styles: `
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      align-items: center;
+    }
+
     .preset-bar {
       display: flex;
       flex-wrap: wrap;
@@ -241,15 +419,23 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
     }
 
     .verdict-granted {
-      background: #f0fdf4;
-      border-color: #22c55e;
-      color: #14532d;
+      background: linear-gradient(
+        135deg,
+        rgba(190, 233, 232, 0.6) 0%,
+        rgba(190, 233, 232, 0.24) 100%
+      );
+      border-color: #3db2ae;
+      color: #0e4e4d;
     }
 
     .verdict-denied {
-      background: #fef2f2;
-      border-color: #ef4444;
-      color: #7f1d1d;
+      background: linear-gradient(
+        135deg,
+        rgba(250, 212, 216, 0.75) 0%,
+        rgba(250, 212, 216, 0.32) 100%
+      );
+      border-color: var(--hot-rose);
+      color: #7c0b4d;
     }
 
     .verdict-header {
@@ -268,9 +454,10 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
     }
 
     .verdict-code {
-      padding: 0.2rem 0.55rem;
-      border-radius: 6px;
-      background: rgba(15, 23, 42, 0.08);
+      padding: 0.2rem 0.6rem;
+      border-radius: 7px;
+      background: rgba(46, 41, 78, 0.1);
+      color: var(--space-indigo);
       font-weight: 700;
     }
 
@@ -285,6 +472,60 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
       gap: 0.25rem;
       font-size: 0.9rem;
     }
+
+    .log-filter-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 0.75rem;
+      align-items: end;
+      margin-bottom: 1rem;
+      padding: 0.95rem;
+      border-radius: 10px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+
+    .filter-submit-col {
+      justify-content: flex-end;
+    }
+
+    .pagination-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-top: 1rem;
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .pagination-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .page-size-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin-right: 0.4rem;
+    }
+
+    .page-size-select {
+      width: auto;
+      padding: 0.3rem 0.5rem;
+      font-size: 0.82rem;
+    }
+
+    .page-indicator {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--space-indigo);
+      padding: 0 0.35rem;
+    }
   `,
 })
 export class ScannerComponent implements OnInit {
@@ -296,14 +537,62 @@ export class ScannerComponent implements OnInit {
 
   readonly serverRooms = signal<ServerRoom[]>([]);
   readonly logs = signal<AccessLog[]>([]);
+  readonly totalLogs = signal(0);
   readonly lastResult = signal<ScannerVerifyResult | null>(null);
+
+  // Filters & paginatie
+  readonly filterSearch = signal('');
+  readonly filterGranted = signal<'' | 'true' | 'false'>('');
+  readonly filterRoomId = signal('');
+  readonly filterFrom = signal('');
+  readonly filterTo = signal('');
+  readonly pageSize = signal(15);
+  readonly currentPage = signal(1);
 
   readonly loading = signal(false);
   readonly scanning = signal(false);
+  readonly exporting = signal(false);
   readonly errorMessage = signal<string | null>(null);
+  readonly infoMessage = signal<string | null>(null);
+
+  readonly hasActiveFilters = computed(
+    () =>
+      Boolean(
+        this.filterSearch().trim() ||
+          this.filterGranted() ||
+          this.filterRoomId() ||
+          this.filterFrom() ||
+          this.filterTo()
+      )
+  );
+
+  readonly totalPages = computed(() =>
+    Math.max(1, Math.ceil(this.totalLogs() / this.pageSize()))
+  );
+
+  readonly pageStart = computed(() => {
+    if (this.totalLogs() === 0) return 0;
+    return (this.currentPage() - 1) * this.pageSize() + 1;
+  });
+
+  readonly pageEnd = computed(() =>
+    Math.min(this.totalLogs(), this.currentPage() * this.pageSize())
+  );
 
   async ngOnInit(): Promise<void> {
     await this.loadData();
+  }
+
+  private buildFilters(): AccessLogFilters {
+    return {
+      limit: this.pageSize(),
+      offset: (this.currentPage() - 1) * this.pageSize(),
+      granted: this.filterGranted(),
+      server_room_id: this.filterRoomId() ? Number(this.filterRoomId()) : null,
+      search: this.filterSearch().trim() || undefined,
+      from: this.filterFrom() || undefined,
+      to: this.filterTo() || undefined,
+    };
   }
 
   async loadData(): Promise<void> {
@@ -311,18 +600,65 @@ export class ScannerComponent implements OnInit {
     this.errorMessage.set(null);
 
     try {
-      const logsPromise = this.api.getAccessLogs(30);
-      if (this.auth.hasRole('SUPERADMIN')) {
-        const [rooms, logs] = await Promise.all([this.api.getServerRooms(), logsPromise]);
+      const logsPromise = this.api.getAccessLogsPage(this.buildFilters());
+      if (this.auth.hasRole('SUPERADMIN') && this.serverRooms().length === 0) {
+        const [rooms, page] = await Promise.all([this.api.getServerRooms(), logsPromise]);
         this.serverRooms.set(rooms);
-        this.logs.set(logs);
+        this.logs.set(page.logs);
+        this.totalLogs.set(page.total);
       } else {
-        this.logs.set(await logsPromise);
+        const page = await logsPromise;
+        this.logs.set(page.logs);
+        this.totalLogs.set(page.total);
       }
     } catch (err) {
       this.errorMessage.set(err instanceof ApiError ? err.message : 'Laden mislukt.');
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  async applyFilters(): Promise<void> {
+    this.currentPage.set(1);
+    await this.loadData();
+  }
+
+  async resetFilters(): Promise<void> {
+    this.filterSearch.set('');
+    this.filterGranted.set('');
+    this.filterRoomId.set('');
+    this.filterFrom.set('');
+    this.filterTo.set('');
+    this.currentPage.set(1);
+    await this.loadData();
+  }
+
+  async changePageSize(size: number): Promise<void> {
+    this.pageSize.set(size);
+    this.currentPage.set(1);
+    await this.loadData();
+  }
+
+  async goToPage(page: number): Promise<void> {
+    const clamped = Math.max(1, Math.min(page, this.totalPages()));
+    this.currentPage.set(clamped);
+    await this.loadData();
+  }
+
+  async exportCsv(): Promise<void> {
+    this.exporting.set(true);
+    this.errorMessage.set(null);
+    this.infoMessage.set(null);
+
+    try {
+      const { content, filename } = await this.api.exportAccessLogsCsv(this.buildFilters());
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      triggerCsvDownload(content, filename ?? `toegangslogs-${dateStamp}.csv`);
+      this.infoMessage.set('CSV compliance-rapport is gedownload.');
+    } catch (err) {
+      this.errorMessage.set(err instanceof ApiError ? err.message : 'CSV-export mislukt.');
+    } finally {
+      this.exporting.set(false);
     }
   }
 
@@ -338,6 +674,7 @@ export class ScannerComponent implements OnInit {
 
     this.scanning.set(true);
     this.errorMessage.set(null);
+    this.infoMessage.set(null);
 
     try {
       const result = await this.api.verifyScanner({
@@ -345,11 +682,22 @@ export class ScannerComponent implements OnInit {
         server_room_code: this.serverRoomCode().trim(),
       });
       this.lastResult.set(result);
-      this.logs.set(await this.api.getAccessLogs(30));
+      this.currentPage.set(1);
+      const page = await this.api.getAccessLogsPage(this.buildFilters());
+      this.logs.set(page.logs);
+      this.totalLogs.set(page.total);
     } catch (err) {
-      if (err instanceof ApiError && err.payload && typeof err.payload === 'object' && 'granted' in err.payload) {
+      if (
+        err instanceof ApiError &&
+        err.payload &&
+        typeof err.payload === 'object' &&
+        'granted' in err.payload
+      ) {
         this.lastResult.set(err.payload as ScannerVerifyResult);
-        this.logs.set(await this.api.getAccessLogs(30));
+        this.currentPage.set(1);
+        const page = await this.api.getAccessLogsPage(this.buildFilters());
+        this.logs.set(page.logs);
+        this.totalLogs.set(page.total);
       } else {
         this.errorMessage.set(err instanceof ApiError ? err.message : 'Scan mislukt.');
       }
