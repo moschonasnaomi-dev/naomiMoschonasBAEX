@@ -4,11 +4,12 @@ import jwt from 'jsonwebtoken';
 import { getDb } from '../db/database.js';
 import { env } from '../config/env.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { loginRateLimiter } from '../middleware/rate-limit.js';
 
 const router = express.Router();
 
 // POST /api/auth/login
-router.post('/login', async (req, res, next) => {
+router.post('/login', loginRateLimiter, async (req, res, next) => {
   try {
     const { email, password } = req.body ?? {};
 
@@ -32,17 +33,22 @@ router.post('/login', async (req, res, next) => {
       .get(normalizedEmail);
 
     if (!user) {
+      req.loginRateLimit?.recordFailure();
       return res.status(401).json({ error: 'Ongeldige inloggegevens.' });
     }
 
     const passwordValid = await bcrypt.compare(password, user.password_hash);
     if (!passwordValid) {
+      req.loginRateLimit?.recordFailure();
       return res.status(401).json({ error: 'Ongeldige inloggegevens.' });
     }
 
     if (user.is_active !== 1) {
+      req.loginRateLimit?.recordFailure();
       return res.status(403).json({ error: 'Dit account is gedeactiveerd.' });
     }
+
+    req.loginRateLimit?.reset();
 
     const token = jwt.sign(
       {

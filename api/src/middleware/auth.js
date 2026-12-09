@@ -1,6 +1,17 @@
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { getDb } from '../db/database.js';
+
+function timingSafeSecretEqual(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string') {
+    return false;
+  }
+  // Hash beide sleutels eerst naar gelijke lengte (32 bytes) zodat lengteverschillen geen timing-info lekken
+  const providedDigest = crypto.createHash('sha256').update(provided, 'utf8').digest();
+  const expectedDigest = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(providedDigest, expectedDigest);
+}
 
 export const ROLES = Object.freeze({
   SUPERADMIN: 'SUPERADMIN',
@@ -98,7 +109,7 @@ export function authenticateScannerOrRoles(...allowedRoles) {
   return (req, res, next) => {
     const apiKey = req.headers['x-scanner-api-key'];
     if (typeof apiKey === 'string' && apiKey.trim() !== '') {
-      if (apiKey.trim() === env.scannerApiKey) {
+      if (timingSafeSecretEqual(apiKey.trim(), env.scannerApiKey)) {
         req.scannerAuth = { type: 'API_KEY' };
         return next();
       }

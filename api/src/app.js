@@ -17,13 +17,25 @@ import { authenticateToken, ROLES } from './middleware/auth.js';
 const app = express();
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+// Verberg framework-header
+app.disable('x-powered-by');
+
+// Standaard security headers
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+  next();
+});
+
 app.use(
   cors({
     origin: env.corsOrigin,
     credentials: true,
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
 
 // Health check
 app.get('/api/health', (_req, res) => {
@@ -33,19 +45,29 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/datacenters', datacentersRouter);
-app.use('/api/halls', hallsRouter);
-app.use('/api/server-rooms', serverRoomsRouter);
-app.use('/api/companies', companiesRoutes);
-app.use('/api/users', usersRoutes);
-app.use('/api/badgeowners', badgeownersRoutes);
-app.use('/api/profile', profileRoutes);
-app.use('/api/scanners', scannersRoutes);
-
+// Centrale read-only guard vóór alle routes:
+// blokkeert elke muterende HTTP-methode voor SECURITY met 403, ongeacht de route.
 app.use('/api', (req, res, next) => {
-  if (!MUTATING_METHODS.has(req.method) || !req.headers.authorization) {
+  if (!MUTATING_METHODS.has(req.method)) {
+    return next();
+  }
+
+  // Publieke login blijft altijd toegankelijk
+  if (req.path === '/auth/login') {
+    return next();
+  }
+
+  // Fysieke entry point scanners met API-key blijven buiten gebruikers-RBAC
+  const scannerKey = req.headers['x-scanner-api-key'];
+  if (
+    req.path === '/scanners/verify' &&
+    typeof scannerKey === 'string' &&
+    scannerKey.trim() !== ''
+  ) {
+    return next();
+  }
+
+  if (!req.headers.authorization || !req.headers.authorization.startsWith('Bearer ')) {
     return next();
   }
 
@@ -60,6 +82,17 @@ app.use('/api', (req, res, next) => {
   });
 });
 
+// Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/datacenters', datacentersRouter);
+app.use('/api/halls', hallsRouter);
+app.use('/api/server-rooms', serverRoomsRouter);
+app.use('/api/companies', companiesRoutes);
+app.use('/api/users', usersRoutes);
+app.use('/api/badgeowners', badgeownersRoutes);
+app.use('/api/profile', profileRoutes);
+app.use('/api/scanners', scannersRoutes);
+
 // 404 handler
 app.use((req, res) => {
   res.status(404).json({
@@ -69,11 +102,17 @@ app.use((req, res) => {
 
 // Centrale foutafhandeling
 app.use((err, _req, res, _next) => {
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    return res.status(413).json({
+      error: 'Request payload is te groot (maximaal 100 KB).',
+    });
+  }
+
   const status = err.status || 500;
   if (status >= 500) {
     console.error('Onverwachte fout:', err);
   }
-  res.status(status).json({
+  return res.status(status).json({
     error: err.message || 'Interne serverfout.',
   });
 });
