@@ -143,6 +143,7 @@ router.put(
       WHERE id = ?
     `).run(firstName, lastName, email, phone, passwordHash, req.user.id);
 
+    // Leg profielwijziging vast in het auditlogboek (bewaar enkel of wachtwoord wijzigde, nooit de waarde)
     const passwordChanged = Boolean(body.new_password !== undefined && body.new_password !== '');
     recordAuditLog(db, {
       actor: { ...req.user, email },

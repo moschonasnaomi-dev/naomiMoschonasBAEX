@@ -65,6 +65,7 @@ export const routes: Routes = [
         canActivate: [roleGuard('SUPERADMIN', 'SECURITY')],
       },
       {
+        // Admin Audit Trail: strikt read-only overzicht van beheermutaties voor SUPERADMIN & SECURITY
         path: 'audit',
         component: AuditComponent,
         canActivate: [roleGuard('SUPERADMIN', 'SECURITY')],
