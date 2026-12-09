@@ -306,7 +306,7 @@ export class ScannerComponent implements OnInit {
 
     try {
       const logsPromise = this.api.getAccessLogs(30);
-      if (this.auth.hasRole('SUPERADMIN', 'NOC_ADMIN')) {
+      if (this.auth.hasRole('SUPERADMIN')) {
         const [rooms, logs] = await Promise.all([this.api.getServerRooms(), logsPromise]);
         this.serverRooms.set(rooms);
         this.logs.set(logs);
