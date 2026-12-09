@@ -17,10 +17,8 @@ type LocationTab = 'datacenters' | 'halls' | 'rooms';
         <p class="page-subtitle">
           @if (isSuperadmin()) {
             Beheer datacenters, zalen en serverruimtes en wijs serverruimtes toe aan companies.
-          } @else if (isClient()) {
-            Overzicht van de serverruimtes van {{ auth.currentUser()?.company_name }} verspreid over zalen en datacenters.
           } @else {
-            Overzicht van alle datacenters, zalen en serverruimtes (alleen-lezen voor NOC Admin).
+            Overzicht van de serverruimtes van {{ auth.currentUser()?.company_name }} verspreid over zalen en datacenters.
           }
         </p>
       </div>
