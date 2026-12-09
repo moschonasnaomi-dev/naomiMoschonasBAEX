@@ -22,7 +22,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     label: 'Entry Point Scanner',
     route: '/scanner',
-    roles: ['SUPERADMIN', 'SECURITY'],
+    roles: ['SUPERADMIN'],
   },
   {
     label: 'Mijn Profiel',
