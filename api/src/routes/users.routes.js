@@ -15,6 +15,7 @@ import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js'
 import {
   parsePositiveInt,
   isValidEmail,
+  validatePassword,
   parseRequiredString,
   parseOptionalString,
   handleSqliteError,
@@ -195,10 +196,9 @@ router.post(
         });
       }
 
-      if (typeof password !== 'string' || password.length < 6) {
-        return res.status(400).json({
-          error: 'Wachtwoord moet minimaal 6 tekens bevatten.',
-        });
+      const passwordError = validatePassword(password);
+      if (passwordError) {
+        return res.status(400).json({ error: passwordError });
       }
 
       const db = getDb();
@@ -377,10 +377,9 @@ router.put(
 
       let passwordHash = existing.password_hash;
       if (req.body?.password !== undefined && req.body.password !== '') {
-        if (typeof req.body.password !== 'string' || req.body.password.length < 6) {
-          return res.status(400).json({
-            error: 'Wachtwoord moet minimaal 6 tekens bevatten.',
-          });
+        const passwordError = validatePassword(req.body.password);
+        if (passwordError) {
+          return res.status(400).json({ error: passwordError });
         }
         passwordHash = await bcrypt.hash(req.body.password, 10);
       }

@@ -16,6 +16,7 @@ import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js'
 import {
   getBadgeOwnerById,
   isValidEmail,
+  validatePassword,
   parseRequiredString,
   parseOptionalString,
   handleSqliteError,
@@ -128,10 +129,9 @@ router.put(
       if (!matches) {
         return res.status(400).json({ error: 'Huidig wachtwoord is onjuist.' });
       }
-      if (typeof body.new_password !== 'string' || body.new_password.length < 6) {
-        return res.status(400).json({
-          error: 'Nieuw wachtwoord moet minimaal 6 tekens bevatten.',
-        });
+      const passwordError = validatePassword(body.new_password, 'Nieuw wachtwoord');
+      if (passwordError) {
+        return res.status(400).json({ error: passwordError });
       }
       passwordHash = await bcrypt.hash(body.new_password, 10);
     }

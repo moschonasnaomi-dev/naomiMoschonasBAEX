@@ -17,40 +17,15 @@ import {
   authenticateScannerOrRoles,
   ROLES,
 } from '../middleware/auth.js';
+import { scannerKeyRateLimiter } from '../middleware/rate-limit.js';
 import {
   parsePositiveInt,
   isValidIsoDate,
   computeEffectiveBadgeStatus,
 } from '../utils/badge.helpers.js';
+import { normalizeTimestampToIso, escapeCsvCell } from '../utils/audit.helpers.js';
 
 const router = express.Router();
-
-/**
- * Normaliseert SQLite timestamps (`YYYY-MM-DD HH:MM:SS`) naar volledige UTC ISO-8601 strings
- * zodat de Angular-frontend datums altijd correct in de lokale tijdzone van de browser toont.
- */
-function normalizeTimestampToIso(value) {
-  if (!value || typeof value !== 'string') return value;
-  // SQLite datetime('now') retourneert 'YYYY-MM-DD HH:MM:SS' in UTC zonder 'T'/'Z'
-  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) {
-    return `${value.replace(' ', 'T')}.000Z`;
-  }
-  return value;
-}
-
-/**
- * Escapet een celwaarde voor RFC-4180 CSV én beschermt tegen CSV Formula Injection (CWE-1236)
- * door waarden die beginnen met `=`, `+`, `-`, `@`, tab of CR te prefixen met een apostrof.
- */
-function escapeCsvCell(value) {
-  const raw = value === null || value === undefined ? '' : String(value);
-  // Voorkom CSV formula-injection in Excel (=, +, -, @, tab, CR)
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  if (/[",\r\n]/.test(safe)) {
-    return `"${safe.replace(/"/g, '""')}"`;
-  }
-  return safe;
-}
 
 function parseNonNegativeInt(value) {
   const num = Number(value);
@@ -161,6 +136,7 @@ function logAccessAttempt(db, { badgeCode, badgeId = null, serverRoomId = null, 
 // Beveiligd met x-scanner-api-key header OF JWT van SUPERADMIN.
 router.post(
   '/verify',
+  scannerKeyRateLimiter,
   authenticateScannerOrRoles(ROLES.SUPERADMIN),
   (req, res, next) => {
     try {
@@ -701,6 +677,7 @@ router.get(
                  COUNT(DISTINCT CASE
                    WHEN b.status = 'ACTIVE'
                     AND u.is_active = 1
+                    AND (b.valid_from IS NULL OR datetime(b.valid_from) <= datetime('now'))
                     AND (b.badge_type = 'PERMANENT' OR datetime(b.valid_until) > datetime('now'))
                    THEN b.id
                  END) AS active_badges
