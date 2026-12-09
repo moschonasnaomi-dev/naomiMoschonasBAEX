@@ -90,8 +90,8 @@ export class AuthService {
   getDefaultRoute(): string {
     switch (this.role()) {
       case 'SUPERADMIN':
-      case 'NOC_ADMIN':
         return '/dashboard';
+      case 'NOC_ADMIN':
       case 'SECURITY':
       case 'CLIENT':
         return '/badgeowners';
