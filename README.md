@@ -244,12 +244,12 @@ de [Angular CLI-handleiding](https://angular.dev/tools/cli).
 
 ## AI-logboek
 
-### Gebruikte AI-tool
+### Gebruikte AI-tools
 
 - GitHub Copilot via Copilot SDK in VS Code, gebruikt voor codebase-analyse,
   implementatievoorstellen en documentatie.
-- Gemini gebruikt voor de basis prompt te schrijven
-- Antigravity gebruikt voor het verdelen van de kleinere prompts om deze uit te werken 
+- Gemini, gebruikt voor het schrijven van de basisprompt.
+- Antigravity, gebruikt voor het opsplitsen en uitwerken van kleinere prompts.
 
 ### Drie belangrijkste prompts
 
