@@ -224,7 +224,8 @@ npm run build
 
 - GitHub Copilot via Copilot SDK in VS Code, gebruikt voor codebase-analyse,
   implementatievoorstellen en documentatie.
-- Er zijn in deze uitwerking geen andere AI-tools gebruikt.
+- Gemini gebruikt voor de basis prompt te schrijven
+- Antigravity gebruikt voor het verdelen van de kleinere prompts om deze uit te werken 
 
 ### Drie belangrijkste prompts
 
