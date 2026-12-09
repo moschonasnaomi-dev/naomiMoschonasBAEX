@@ -1,8 +1,33 @@
 import crypto from 'node:crypto';
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export function parsePositiveInt(value) {
   const num = Number(value);
   return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+export function isValidEmail(value) {
+  return typeof value === 'string' && EMAIL_REGEX.test(value.trim());
+}
+
+export function parseRequiredString(value) {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+export function parseOptionalString(value) {
+  if (value === undefined || value === null || value === '') {
+    return { valid: true, value: null };
+  }
+  if (typeof value !== 'string') {
+    return { valid: false, value: null };
+  }
+  const trimmed = value.trim();
+  return { valid: true, value: trimmed || null };
 }
 
 export function isValidIsoDate(value) {
