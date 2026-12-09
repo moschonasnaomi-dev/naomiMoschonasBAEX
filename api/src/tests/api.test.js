@@ -700,3 +700,69 @@ test('Backend valideert e-mailformaat en wijst null/niet-tekst voor verplichte v
   assert.equal(profileAfter.status, 200);
   assert.notEqual(profileAfter.data.profile.first_name, 'null');
 });
+
+test('Security hardening: headers, payload-limiet, pre-route SECURITY guard, timingSafeEqual en login rate limiting', async () => {
+  // 1. Security headers en afwezige x-powered-by
+  const healthRes = await fetch(`${baseUrl}/api/health`);
+  assert.equal(healthRes.status, 200);
+  assert.equal(healthRes.headers.get('x-powered-by'), null);
+  assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
+  assert.equal(healthRes.headers.get('referrer-policy'), 'no-referrer');
+
+  // 2. Payload > 100kb wordt geweigerd met 413
+  const hugePayload = { note: 'A'.repeat(120 * 1024) };
+  const largeRes = await api('/api/auth/login', {
+    method: 'POST',
+    body: hugePayload,
+  });
+  assert.equal(largeRes.status, 413);
+
+  // 3. Pre-route SECURITY read-only guard blokkeert ook onbekende muterende routes direct met 403
+  const secUnknownPost = await api('/api/onbekend-pad', {
+    method: 'POST',
+    token: tokens.security,
+    body: { test: true },
+  });
+  assert.equal(secUnknownPost.status, 403);
+
+  // 4. Timing-safe scanner API-key weigert zowel kortere als even lange foutieve sleutels met 401
+  const wrongShortKey = await api('/api/scanners/verify', {
+    method: 'POST',
+    headers: { 'x-scanner-api-key': 'kort' },
+    body: { badge_code: 'BDG-CC-1001', server_room_code: 'AMS1-HA-SR01' },
+  });
+  assert.equal(wrongShortKey.status, 401);
+
+  const wrongSameLengthKey = await api('/api/scanners/verify', {
+    method: 'POST',
+    headers: { 'x-scanner-api-key': 'test-scanner-secreX' },
+    body: { badge_code: 'BDG-CC-1001', server_room_code: 'AMS1-HA-SR01' },
+  });
+  assert.equal(wrongSameLengthKey.status, 401);
+
+  // 5. Brute-force rate limiting op POST /api/auth/login (max 10 pogingen -> 11e geeft 429 + Retry-After)
+  const bruteEmail = 'bruteforce.target@datacenter.local';
+  for (let i = 0; i < 10; i += 1) {
+    const attempt = await api('/api/auth/login', {
+      method: 'POST',
+      body: { email: bruteEmail, password: 'WrongPassword!' },
+    });
+    assert.equal(attempt.status, 401, `Poging ${i + 1} moet 401 geven`);
+  }
+
+  const blockedRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: bruteEmail, password: 'WrongPassword!' }),
+  });
+  assert.equal(blockedRes.status, 429);
+  assert.ok(Number(blockedRes.headers.get('retry-after')) > 0);
+
+  // Ander account blijft normaal kunnen inloggen
+  const otherOk = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'superadmin@datacenter.local', password: 'Password123!' },
+  });
+  assert.equal(otherOk.status, 200);
+});

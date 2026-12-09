@@ -166,4 +166,19 @@ describe('BadgeownersComponent', () => {
     component.onEscapeKey();
     expect(component.detailModalOwner()).toBeNull();
   });
+
+  it('vult valid_from en is_active correct in bij het bewerken van een badgeowner', () => {
+    const inactiveOwner: BadgeOwner = {
+      ...MOCK_OWNERS[0],
+      is_active: false,
+      badge: {
+        ...MOCK_OWNERS[0].badge!,
+        valid_from: '2026-12-20T09:30:00.000Z',
+      },
+    };
+
+    component.openEditModal(inactiveOwner);
+    expect(component.form().is_active).toBe(false);
+    expect(component.form().valid_from).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+  });
 });
