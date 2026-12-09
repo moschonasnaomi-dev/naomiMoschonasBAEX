@@ -2,7 +2,13 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import { getDb } from '../db/database.js';
 import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js';
-import { getBadgeOwnerById, handleSqliteError } from '../utils/badge.helpers.js';
+import {
+  getBadgeOwnerById,
+  isValidEmail,
+  parseRequiredString,
+  parseOptionalString,
+  handleSqliteError,
+} from '../utils/badge.helpers.js';
 
 const router = express.Router();
 
@@ -66,21 +72,30 @@ router.put(
     }
 
     const firstName =
-      body.first_name !== undefined ? String(body.first_name).trim() : existing.first_name;
+      body.first_name !== undefined ? parseRequiredString(body.first_name) : existing.first_name;
     const lastName =
-      body.last_name !== undefined ? String(body.last_name).trim() : existing.last_name;
+      body.last_name !== undefined ? parseRequiredString(body.last_name) : existing.last_name;
     const email =
-      body.email !== undefined ? String(body.email).trim().toLowerCase() : existing.email;
-    const phone =
-      body.phone !== undefined
-        ? body.phone
-          ? String(body.phone).trim()
-          : null
-        : existing.phone;
+      body.email !== undefined
+        ? (parseRequiredString(body.email)?.toLowerCase() ?? null)
+        : existing.email;
+    let phone = existing.phone;
+    if (body.phone !== undefined) {
+      const parsedPhone = parseOptionalString(body.phone);
+      if (!parsedPhone.valid) {
+        return res.status(400).json({ error: 'Veld phone moet een geldige tekst zijn.' });
+      }
+      phone = parsedPhone.value;
+    }
 
     if (!firstName || !lastName || !email) {
       return res.status(400).json({
         error: 'Velden first_name, last_name en email mogen niet leeg zijn.',
+      });
+    }
+    if (!isValidEmail(email)) {
+      return res.status(400).json({
+        error: 'Ongeldig e-mailadres.',
       });
     }
 
