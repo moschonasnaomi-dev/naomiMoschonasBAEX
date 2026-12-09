@@ -1,6 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import {
   AccessLog,
+  AccessLogFilters,
+  AccessLogsPage,
   AuthUser,
   BadgeOwner,
   BadgeStatus,
@@ -8,8 +10,10 @@ import {
   Company,
   Datacenter,
   Hall,
+  ScannerAnalytics,
   ScannerVerifyResult,
   ServerRoom,
+  ServerRoomBadgeAccess,
   UserRecord,
   UserRole,
 } from '../models';
@@ -121,6 +125,14 @@ export class DatacenterApiService {
 
   async deleteServerRoom(id: number): Promise<void> {
     await this.api.delete(`/server-rooms/${id}`);
+  }
+
+  async getServerRoomBadges(
+    id: number
+  ): Promise<{ server_room: ServerRoom; badges: ServerRoomBadgeAccess[] }> {
+    return this.api.get<{ server_room: ServerRoom; badges: ServerRoomBadgeAccess[] }>(
+      `/server-rooms/${id}/badges`
+    );
   }
 
   // Companies
@@ -291,7 +303,43 @@ export class DatacenterApiService {
   }
 
   async getAccessLogs(limit = 50): Promise<AccessLog[]> {
-    const res = await this.api.get<{ logs: AccessLog[] }>(`/scanners/logs?limit=${limit}`);
+    const res = await this.api.get<AccessLogsPage>(`/scanners/logs?limit=${limit}`);
     return res.logs;
+  }
+
+  async getAccessLogsPage(filters: AccessLogFilters = {}): Promise<AccessLogsPage> {
+    const query = this.buildAccessLogQuery(filters);
+    return this.api.get<AccessLogsPage>(`/scanners/logs${query}`);
+  }
+
+  async exportAccessLogsCsv(
+    filters: AccessLogFilters = {}
+  ): Promise<{ content: string; filename: string | null }> {
+    const query = this.buildAccessLogQuery({
+      ...filters,
+      limit: undefined,
+      offset: undefined,
+    });
+    return this.api.downloadText(`/scanners/logs/export${query}`);
+  }
+
+  async getScannerAnalytics(): Promise<ScannerAnalytics> {
+    return this.api.get<ScannerAnalytics>('/scanners/analytics');
+  }
+
+  private buildAccessLogQuery(filters: AccessLogFilters): string {
+    const params = new URLSearchParams();
+    if (filters.limit !== undefined) params.set('limit', String(filters.limit));
+    if (filters.offset !== undefined) params.set('offset', String(filters.offset));
+    if (filters.granted === 'true' || filters.granted === 'false') {
+      params.set('granted', filters.granted);
+    }
+    if (filters.badge_code?.trim()) params.set('badge_code', filters.badge_code.trim());
+    if (filters.server_room_id) params.set('server_room_id', String(filters.server_room_id));
+    if (filters.search?.trim()) params.set('search', filters.search.trim());
+    if (filters.from?.trim()) params.set('from', filters.from.trim());
+    if (filters.to?.trim()) params.set('to', filters.to.trim());
+    const qs = params.toString();
+    return qs ? `?${qs}` : '';
   }
 }
