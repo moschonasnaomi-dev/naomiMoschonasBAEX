@@ -246,7 +246,7 @@ export function listBadgeOwners(db, { companyId = null, search = null, status = 
  */
 export function replaceBadgeServerRooms(db, { badgeId, ownerCompanyId, serverRoomIds, grantedBy }) {
   if (!Array.isArray(serverRoomIds)) {
-    const err = new Error('server_room_ids moet een array van serverruimte-IDs zijn.');
+    const err = new Error('Toegewezen serverruimtes moet een lijst van serverruimte-IDs zijn.');
     err.status = 400;
     throw err;
   }
@@ -254,7 +254,7 @@ export function replaceBadgeServerRooms(db, { badgeId, ownerCompanyId, serverRoo
   // Dedupliceer IDs en valideer dat elk element een positief geheel getal is
   const uniqueIds = [...new Set(serverRoomIds.map((id) => parsePositiveInt(id)))];
   if (uniqueIds.some((id) => id === null)) {
-    const err = new Error('Alle server_room_ids moeten geldige positieve gehele getallen zijn.');
+    const err = new Error('Alle Toegewezen serverruimtes moeten geldige positieve gehele getallen zijn.');
     err.status = 400;
     throw err;
   }

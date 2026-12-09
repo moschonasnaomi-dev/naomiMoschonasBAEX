@@ -94,7 +94,7 @@ router.get(
       if (req.query.company_id !== undefined) {
         const companyId = parsePositiveInt(req.query.company_id);
         if (!companyId) {
-          return res.status(400).json({ error: 'Ongeldige company_id parameter.' });
+          return res.status(400).json({ error: 'Ongeldige Company-parameter.' });
         }
         conditions.push('u.company_id = ?');
         params.push(companyId);
@@ -179,7 +179,7 @@ router.post(
 
       if (!resolvedEmail || !password || !resolvedFirstName || !resolvedLastName) {
         return res.status(400).json({
-          error: 'Velden email, password, first_name en last_name zijn verplicht.',
+          error: 'Velden Voornaam, Achternaam, E-mailadres en Wachtwoord zijn verplicht.',
         });
       }
 
@@ -191,7 +191,7 @@ router.post(
 
       if (!parsedPhone.valid) {
         return res.status(400).json({
-          error: 'Veld phone moet een geldige tekst zijn.',
+          error: 'Veld Telefoonnummer moet een geldige tekst zijn.',
         });
       }
 
@@ -208,7 +208,7 @@ router.post(
         resolvedCompanyId = parsePositiveInt(company_id);
         if (!resolvedCompanyId) {
           return res.status(400).json({
-            error: 'Een CLIENT-account moet aan een geldige company_id gekoppeld worden.',
+            error: 'Een CLIENT-account moet aan een geldige Company gekoppeld worden.',
           });
         }
         const company = db
@@ -219,7 +219,7 @@ router.post(
         }
       } else if (company_id !== undefined && company_id !== null && company_id !== '') {
         return res.status(400).json({
-          error: `Rol ${normalizedRole} mag niet gekoppeld worden aan een company_id.`,
+          error: `Rol ${normalizedRole} mag niet gekoppeld worden aan een Company.`,
         });
       }
 
@@ -333,7 +333,7 @@ router.put(
       if (req.body?.phone !== undefined) {
         const parsedPhone = parseOptionalString(req.body.phone);
         if (!parsedPhone.valid) {
-          return res.status(400).json({ error: 'Veld phone moet een geldige tekst zijn.' });
+          return res.status(400).json({ error: 'Veld Telefoonnummer moet een geldige tekst zijn.' });
         }
         phone = parsedPhone.value;
       }
@@ -346,7 +346,7 @@ router.put(
 
       if (!email || !firstName || !lastName) {
         return res.status(400).json({
-          error: 'Velden email, first_name en last_name mogen niet leeg zijn.',
+          error: 'Velden Voornaam, Achternaam en E-mailadres mogen niet leeg zijn.',
         });
       }
       if (!isValidEmail(email)) {
@@ -362,7 +362,7 @@ router.put(
         }
         if (!resolvedCompanyId) {
           return res.status(400).json({
-            error: 'Een CLIENT-account vereist een geldige company_id.',
+            error: 'Een CLIENT-account vereist een geldige Company.',
           });
         }
         const company = db
