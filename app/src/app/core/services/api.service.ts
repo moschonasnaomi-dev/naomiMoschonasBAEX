@@ -1,5 +1,16 @@
+/**
+ * Laagste HTTP-client van de frontend, volledig gebouwd op native `fetch()` + `async/await`
+ * (zonder Angular HttpClient / RxJS).
+ *
+ * Verantwoordelijkheden:
+ * - Voegt automatisch `Authorization: Bearer <jwt>` toe vanuit `localStorage`.
+ * - Vertaalt netwerkfouten en niet-2xx responses naar een getypeerde `ApiError` met statuscode.
+ * - Detecteert een `401 Unauthorized` op een geauthenticeerd request en triggert de
+ *   geregistreerde `unauthorizedHandler` (automatische uitlog + sessiemelding in `AuthService`).
+ */
 import { Injectable } from '@angular/core';
 
+/** Gestructureerde foutklasse zodat componenten zowel de melding als HTTP-status kunnen uitlezen. */
 export class ApiError extends Error {
   readonly status: number;
   readonly payload: unknown;
@@ -21,10 +32,16 @@ export class ApiService {
   readonly baseUrl = 'http://localhost:3000/api';
   private unauthorizedHandler: ((reason: string) => void) | null = null;
 
+  /**
+   * Registreert een callback voor verlopen/ongeldige JWT-sessies (HTTP 401).
+   * Via een callback i.p.v. directe injectie voorkomen we een circulaire afhankelijkheid
+   * tussen `ApiService` en `AuthService`.
+   */
   setUnauthorizedHandler(handler: (reason: string) => void): void {
     this.unauthorizedHandler = handler;
   }
 
+  /** Centrale generieke request-methode voor alle JSON-endpoints. */
   async request<T>(
     endpoint: string,
     options: {
@@ -79,6 +96,8 @@ export class ApiService {
           ? String((data as { error: unknown }).error)
           : `Verzoek mislukt (HTTP ${response.status}).`;
 
+      // Alleen automatisch uitloggen als dit request daadwerkelijk een JWT meestuurde
+      // (voorkomt onterechte redirect bij een foute login-poging met skipAuth: true)
       if (response.status === 401 && hadAuthToken) {
         this.unauthorizedHandler?.(errorMessage);
       }
@@ -105,6 +124,10 @@ export class ApiService {
     return this.request<T>(endpoint, { method: 'DELETE' });
   }
 
+  /**
+   * Downloadt een tekstbestand (zoals `text/csv` bij `/scanners/logs/export`) inclusief
+   * automatische JWT-header en extractie van de bestandsnaam uit `Content-Disposition`.
+   */
   async downloadText(endpoint: string): Promise<{ content: string; filename: string | null }> {
     const requestHeaders: Record<string, string> = {};
     const token = localStorage.getItem(TOKEN_STORAGE_KEY);
@@ -135,6 +158,8 @@ export class ApiService {
           errorMessage = String(data.error);
         }
       }
+      // Alleen automatisch uitloggen als dit request daadwerkelijk een JWT meestuurde
+      // (voorkomt onterechte redirect bij een foute login-poging met skipAuth: true)
       if (response.status === 401 && hadAuthToken) {
         this.unauthorizedHandler?.(errorMessage);
       }

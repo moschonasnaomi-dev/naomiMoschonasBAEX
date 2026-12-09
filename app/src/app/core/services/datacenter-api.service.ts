@@ -1,3 +1,10 @@
+/**
+ * Domeinspecifieke API-service (Facade boven `ApiService`).
+ *
+ * Biedt getypeerde `async/await`-methodes voor alle REST-resources van het systeem
+ * (datacenters, zalen, serverruimtes, bedrijven, gebruikers, badgeowners, profiel en scanners),
+ * zodat pagina-componenten geen ruwe URL-paden of query-string opbouw hoeven te kennen.
+ */
 import { Injectable, inject } from '@angular/core';
 import {
   AccessLog,

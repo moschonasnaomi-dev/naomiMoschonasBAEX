@@ -1,3 +1,11 @@
+/**
+ * Beheert Light / Dark mode via Angular Signals (`signal` + `effect`).
+ *
+ * - Leest bij opstarten eerst de opgeslagen voorkeur uit `localStorage`, met terugval
+ *   op de OS-instelling (`prefers-color-scheme: dark`).
+ * - Het `effect()` synchroniseert wijzigingen automatisch met `data-theme` op `<html>`
+ *   (waar alle CSS-variabelen in `styles.css` aan hangen) en bewaart de keuze.
+ */
 import { Injectable, computed, effect, signal } from '@angular/core';
 
 export type ThemeMode = 'light' | 'dark';
