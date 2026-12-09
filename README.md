@@ -227,6 +227,21 @@ cd app
 npm run build
 ```
 
+### Frontendontwikkeling
+
+De Angular CLI is lokaal in `app/` geïnstalleerd. Genereer bijvoorbeeld een
+component vanuit die map met:
+
+```powershell
+npx ng generate component component-name
+```
+
+Bekijk alle beschikbare generators met `npx ng generate --help`. De
+productiebuild wordt opgeslagen in `app/dist/`. Er zijn momenteel geen
+Angular-unit-testbestanden of testtarget in `app/angular.json` geconfigureerd;
+ook een e2e-runner is niet ingesteld. Zie voor algemene Angular CLI-documentatie
+de [Angular CLI-handleiding](https://angular.dev/tools/cli).
+
 ## AI-logboek
 
 ### Gebruikte AI-tool
