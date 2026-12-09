@@ -1,0 +1,253 @@
+# Datacenter Badge System
+
+Applicatie voor het beheren van datacenters, serverruimtes, bedrijven,
+badgeowners en toegangscontrole. De repository bevat een Express API in `api/`
+en een Angular frontend in `app/`.
+
+## Benodigdheden
+
+- Node.js 22 LTS (de backend gebruikt de ingebouwde `node:sqlite` module)
+- npm
+
+## Database seeden en applicatie starten
+
+Voer de opdrachten vanuit de repository-root uit. De API en frontend draaien in
+aparte terminals.
+
+### 1. Backend installeren, seeden en starten
+
+```powershell
+cd api
+npm install
+npm run db:seed
+npm run dev
+```
+
+De API is daarna beschikbaar op `http://localhost:3000`; de API-prefix is
+`http://localhost:3000/api`.
+
+> **Let op:** `npm run db:seed` reset de database en verwijdert bestaande
+> applicatiegegevens voordat de voorbeelddata opnieuw wordt aangemaakt. Gebruik
+> dit seed-commando niet op een database met gegevens die je wilt bewaren.
+
+### 2. Frontend starten
+
+Open een tweede terminal in de repository-root:
+
+```powershell
+cd app
+npm install
+npm start
+```
+
+Open vervolgens `http://localhost:4200`. De frontend verstuurt API-verzoeken
+standaard naar `http://localhost:3000/api`.
+
+### Seed-loginaccounts
+
+Alle onderstaande seed-accounts gebruiken uitsluitend voor lokale ontwikkeling
+het wachtwoord `Password123!`.
+
+| Rol | E-mailadres | Wachtwoord |
+|---|---|---|
+| Superadmin | `superadmin@datacenter.local` | `Password123!` |
+| Client (CloudCore NV) | `client.cloudcore@datacenter.local` | `Password123!` |
+| Client (FinSecure BV) | `client.finsecure@datacenter.local` | `Password123!` |
+
+De seed bevat ook NOC-admin-, security- en badgeowner-accounts. De accounts
+worden aangemaakt door `api/src/db/seed.js`; wijzig of gebruik de
+ontwikkelwachtwoorden niet voor productie.
+
+### Configuratie
+
+De backend leest optioneel `api/.env`. Ondersteunde instellingen en
+ontwikkeldefaults staan in `api/src/config/env.js`:
+
+| Variabele | Ontwikkeldefault | Betekenis |
+|---|---|---|
+| `PORT` | `3000` | Backendpoort |
+| `JWT_SECRET` | `dev-datacenter-badge-secret-key-2026` | Geheim voor JWT-tokens |
+| `JWT_EXPIRES_IN` | `8h` | Geldigheidsduur van JWT-tokens |
+| `DB_PATH` | `./data/datacenter.sqlite` | Pad naar de SQLite-database, relatief aan `api/` |
+| `CORS_ORIGIN` | `http://localhost:4200` | Toegestane frontend-origin |
+| `SCANNER_API_KEY` | `dev-scanner-key-2026` | API-sleutel voor fysieke scannerverificatie |
+
+Gebruik voor een gedeployde omgeving eigen geheime waarden en wijzig alle
+ontwikkeldefaults.
+
+## API
+
+Alle endpoints hieronder zijn relatief aan `http://localhost:3000/api`. JSON
+request bodies gebruiken `Content-Type: application/json`. Beveiligde endpoints
+vereisen `Authorization: Bearer <token>`, behalve scannerverificatie met een
+geldige `x-scanner-api-key`.
+
+`200` is de succesvolle status voor ophalen, bijwerken of verwijderen;
+`201` betekent dat een resource is aangemaakt. De statuskolom vermeldt ook de
+statuscodes die de route expliciet voor validatie, ontbrekende resources,
+autorisatie of databaseconflicten teruggeeft. Beveiligde routes kunnen `401`
+(niet ingelogd/ongeldig token) of `403` (onvoldoende rechten) teruggeven.
+Onverwachte serverfouten worden door de centrale foutafhandeling als `500`
+teruggestuurd. Een onbekende route of niet-ondersteunde methode geeft normaal
+`404`. Voor overige API-mutaties (`POST`/`PUT`/`PATCH`/`DELETE`) krijgt een
+ingelogde `SECURITY`-gebruiker `403`. De publieke login blijft beschikbaar;
+scannerverificatie blijft beschikbaar voor een geldige apparaat-API-key.
+
+### Health en authenticatie
+
+| Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
+|---|---|---:|---|
+| `GET /health` | Geen | `200` | — |
+| `POST /auth/login` | `email`, `password` (beide verplicht) | `200` | `400` ontbrekende/ongeldige velden; `401` onjuiste inloggegevens; `403` gedeactiveerd account |
+| `GET /auth/me` | Geen | `200` | `401` ongeldig/ontbrekend token; `403` gedeactiveerd account |
+
+### Datacenters
+
+Alle datacenter-routes zijn alleen beschikbaar voor `SUPERADMIN`.
+
+| Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
+|---|---|---:|---|
+| `GET /datacenters` | Geen | `200` | — |
+| `GET /datacenters/:id` | Padparameter `id` | `200` | `400` ongeldig ID; `404` niet gevonden |
+| `POST /datacenters` | `name`, `code`, `city`, `country`, `address` (verplicht) | `201` | `400` ontbrekende velden; `409` unieke/databaseconflict |
+| `PUT /datacenters/:id` | Optioneel: `name`, `code`, `city`, `country`, `address` | `200` | `400` ongeldig ID of lege/verplichte waarden; `404` niet gevonden; `409` conflict |
+| `DELETE /datacenters/:id` | Padparameter `id`; geen body | `200` | `400` ongeldig ID; `404` niet gevonden; `409` afhankelijke gegevens |
+
+### Hallen
+
+Alle hal-routes zijn alleen beschikbaar voor `SUPERADMIN`.
+
+| Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
+|---|---|---:|---|
+| `GET /halls` | Optionele queryparameter `datacenter_id` | `200` | `400` ongeldige `datacenter_id` |
+| `GET /halls/:id` | Padparameter `id` | `200` | `400` ongeldig ID; `404` niet gevonden |
+| `POST /halls` | `datacenter_id`, `name`, `code` (verplicht); `floor` (optioneel) | `201` | `400` ontbrekende/ongeldige velden; `404` datacenter niet gevonden; `409` conflict |
+| `PUT /halls/:id` | Optioneel: `datacenter_id`, `name`, `code`, `floor` | `200` | `400` ongeldig ID of ongeldige velden; `404` hal/datacenter niet gevonden; `409` conflict |
+| `DELETE /halls/:id` | Padparameter `id`; geen body | `200` | `400` ongeldig ID; `404` niet gevonden; `409` afhankelijke gegevens |
+
+### Serverruimtes
+
+`SUPERADMIN` en `NOC_ADMIN` mogen serverruimtes beheren/lezen. `CLIENT` kan
+alleen serverruimtes van het eigen bedrijf lezen.
+
+| Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
+|---|---|---:|---|
+| `GET /server-rooms` | Optionele queryparameters `company_id`, `hall_id`, `datacenter_id` | `200` | `400` ongeldige filter |
+| `GET /server-rooms/:id` | Padparameter `id` | `200` | `400` ongeldig ID; `403` client vraagt ruimte van ander bedrijf op; `404` niet gevonden |
+| `POST /server-rooms` | `hall_id`, `name`, `code` (verplicht); `company_id`, `description` (optioneel) | `201` | `400` ongeldige/ontbrekende velden; `404` hal/bedrijf niet gevonden; `409` conflict |
+| `PUT /server-rooms/:id` | Optioneel: `hall_id`, `company_id`, `name`, `code`, `description` | `200` | `400` ongeldige velden; `404` ruimte/hal/bedrijf niet gevonden; `409` conflict |
+| `DELETE /server-rooms/:id` | Padparameter `id`; geen body | `200` | `400` ongeldig ID; `404` niet gevonden; `409` afhankelijke gegevens |
+
+POST, PUT en DELETE van serverruimtes zijn alleen beschikbaar voor
+`SUPERADMIN`.
+
+### Companies
+
+| Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
+|---|---|---:|---|
+| `GET /companies` | Geen | `200` | `403` rol niet toegestaan |
+| `GET /companies/:id` | Padparameter `id` | `200` | `400` ongeldig ID; `403` client vraagt ander bedrijf op; `404` niet gevonden |
+| `POST /companies` | `name`, `contact_email` (verplicht); `phone`, `address` (optioneel) | `201` | `400` verplichte velden ontbreken; `403` rol niet toegestaan; `409` conflict |
+| `PUT /companies/:id` | Optioneel: `name`, `contact_email`, `phone`, `address` | `200` | `400` ongeldig ID of lege verplichte waarden; `403` rol niet toegestaan; `404` niet gevonden; `409` conflict |
+| `DELETE /companies/:id` | Padparameter `id`; geen body | `200` | `400` ongeldig ID; `403` rol niet toegestaan; `404` niet gevonden; `409` afhankelijke gegevens |
+
+`SUPERADMIN` en `NOC_ADMIN` mogen de company-lijst ophalen. Een client mag
+alleen de eigen company opvragen. Wijzigingen zijn alleen beschikbaar voor
+`SUPERADMIN`.
+
+### Gebruikers
+
+| Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
+|---|---|---:|---|
+| `GET /users` | Optionele queryparameters `role`, `company_id` | `200` | `400` ongeldige filter; `403` NOC-admin vraagt niet-beheerde rol op |
+| `GET /users/:id` | Padparameter `id` | `200` | `400` ongeldig ID; `403` NOC-admin vraagt niet-beheerde gebruiker op; `404` niet gevonden |
+| `POST /users` | `email`, `password`, `role`, `first_name`, `last_name` (vereist); `phone`, `company_id`, `is_active` (optioneel) | `201` | `400` ongeldige/ontbrekende velden of rol; `403` onvoldoende rechten; `404` bedrijf niet gevonden; `409` conflict |
+| `PUT /users/:id` | Optioneel: `email`, `password`, `role`, `first_name`, `last_name`, `phone`, `company_id`, `is_active` | `200` | `400` ongeldige velden; `403` onvoldoende rechten; `404` gebruiker/bedrijf niet gevonden; `409` conflict |
+| `DELETE /users/:id` | Padparameter `id`; geen body | `200` | `400` ongeldig ID of eigen account; `403` onvoldoende rechten; `404` niet gevonden; `409` afhankelijke gegevens |
+
+`SUPERADMIN` en `NOC_ADMIN` mogen gebruikers beheren. Een NOC-admin mag alleen
+`CLIENT`-accounts aanmaken/wijzigen en `CLIENT`- en `BADGEOWNER`-accounts
+beheren/verwijderen. Een badgeowner wordt aangemaakt via
+`POST /badgeowners`.
+
+### Badgeowners
+
+| Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
+|---|---|---:|---|
+| `GET /badgeowners` | Optionele queryparameters `company_id`, `search`, `status` | `200` | `400` ongeldige `company_id`; `403` rol niet toegestaan |
+| `GET /badgeowners/:id` | Padparameter `id` | `200` | `400` ongeldig ID; `403` client vraagt badgeowner van ander bedrijf op; `404` niet gevonden |
+| `POST /badgeowners` | `email`, `password`, `first_name`, `last_name` (verplicht); `phone`, `company_id`, `badge_code`, `badge_type`, `status`, `valid_from`, `valid_until`, `server_room_ids` (optioneel) | `201` | `400` ongeldige/ontbrekende velden; `403` onvoldoende rechten/bedrijfsgrens; `404` bedrijf of serverruimte niet gevonden; `409` conflict |
+| `PUT /badgeowners/:id` | Optioneel: `email`, `password`, `first_name`, `last_name`, `phone`, `company_id`, `is_active`, `badge_code`, `badge_type`, `status`, `valid_from`, `valid_until`, `server_room_ids` | `200` | `400` ongeldige velden; `403` onvoldoende rechten/bedrijfsgrens; `404` badgeowner, badge, bedrijf of serverruimte niet gevonden; `409` conflict |
+| `PUT /badgeowners/:id/server-rooms` | `server_room_ids` (array met serverruimte-IDs) | `200` | `400` ongeldig ID/array; `403` onvoldoende rechten/bedrijfsgrens; `404` badgeowner, badge of serverruimte niet gevonden |
+| `DELETE /badgeowners/:id` | Padparameter `id`; geen body | `200` | `400` ongeldig ID; `403` onvoldoende rechten/bedrijfsgrens; `404` niet gevonden; `409` afhankelijke gegevens |
+
+Een client kan uitsluitend badgeowners binnen het eigen bedrijf beheren.
+`SECURITY` heeft alleen leesrechten op badgeowners.
+
+### Profiel
+
+| Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
+|---|---|---:|---|
+| `GET /profile` | Geen | `200` | `401` ongeldig/ontbrekend token; `404` profiel niet gevonden |
+| `PUT /profile` | Optioneel: `first_name`, `last_name`, `email`, `phone`; voor wachtwoordwijziging ook `current_password` en `new_password` | `200` | `400` ongeldige/ontbrekende velden of wachtwoord; `401` ongeldig/ontbrekend token; `403` verboden profielvelden of SECURITY-rol; `404` profiel niet gevonden; `409` conflict |
+
+`SUPERADMIN`, `NOC_ADMIN`, `CLIENT` en `BADGEOWNER` kunnen hun eigen
+persoonlijke profielgegevens wijzigen. `SECURITY` kan het profiel alleen lezen.
+
+### Scanners
+
+| Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
+|---|---|---:|---|
+| `POST /scanners/verify` | `badge_code` en één van `server_room_id` of `server_room_code` | `200` toegang verleend of geweigerd na badgecontrole | `400` ongeldige/ontbrekende invoer; `401` ontbrekende/ongeldige authenticatie; `403` rol niet toegestaan; `404` serverruimte niet gevonden |
+| `GET /scanners/logs` | Optionele queryparameter `limit` (maximaal 200; default 50) | `200` | `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
+
+Scannerverificatie accepteert een geldige `x-scanner-api-key` of een JWT van
+`SUPERADMIN`. Een beslissing over toegang (ook geweigerd) wordt als `200`
+teruggestuurd met onder andere `granted` en `code`; een niet-bestaande
+serverruimte geeft `404`.
+
+## Tests en build
+
+```powershell
+cd api
+npm test
+```
+
+```powershell
+cd app
+npm run build
+```
+
+## AI-logboek
+
+### Gebruikte AI-tool
+
+- GitHub Copilot via Copilot SDK in VS Code, gebruikt voor codebase-analyse,
+  implementatievoorstellen en documentatie.
+- Er zijn in deze uitwerking geen andere AI-tools gebruikt.
+
+### Drie belangrijkste prompts
+
+1. "NOC Admin heeft te ruime rechten (ruimer dan enkel clients & badgeowners
+   beheren)" — gebruikt om de backend- en frontend-autorisatie voor
+   `NOC_ADMIN` te beperken.
+2. "Security is niet 100% strikt read-only (niet elke
+   POST/PUT/PATCH/DELETE geeft 403)" — gebruikt om mutaties, profielbewerking en
+   scannerverificatie voor `SECURITY` te blokkeren.
+3. "README.md in de root ontbreekt volledig" met de vereisten voor setup,
+   seedaccounts, endpointtabel en AI-logboek — gebruikt als opdracht voor deze
+   documentatie.
+
+### Aanvullende verbeteringen en aanpassingen
+
+1. Autorisatiewijzigingen zijn aangevuld met API-regressietests, waaronder een
+   test voor `PATCH` dat anders op een algemene `404` zou uitkomen. Dit helpt
+   voorkomen dat read-only-rechten bij latere routewijzigingen onbedoeld
+   verslappen.
+2. De scanner-API-key voor fysieke apparaten is behouden, terwijl
+   gebruikersrollen voor scannerverificatie zijn beperkt. Zo wordt de
+   gebruikersautorisatie aangescherpt zonder de bestaande apparaat-authenticatie
+   te verwijderen.
+3. De seedinstructies waarschuwen expliciet dat seeden de bestaande
+   ontwikkeldata reset. Dit voorkomt dat de database per ongeluk opnieuw wordt
+   opgebouwd wanneer gegevens bewaard moeten blijven.
