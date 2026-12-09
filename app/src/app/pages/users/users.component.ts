@@ -116,12 +116,12 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
                 name="companyId"
                 class="form-control"
                 required
-                [ngModel]="form().company_id ?? ''"
-                (ngModelChange)="patchForm({ company_id: $event === '' ? null : +$event })"
+                [ngModel]="form().company_id"
+                (ngModelChange)="patchForm({ company_id: $event })"
               >
-                <option value="" disabled>Kies een company...</option>
+                <option [ngValue]="null" disabled>Kies een company...</option>
                 @for (c of companies(); track c.id) {
-                  <option [value]="c.id">{{ c.name }}</option>
+                  <option [ngValue]="c.id">{{ c.name }}</option>
                 }
               </select>
             </div>
