@@ -1,3 +1,15 @@
+/**
+ * Client-side routing en rolgebaseerde route-guards.
+ *
+ * Structuur:
+ * - `/login`: publieke loginpagina (beschermd met `guestGuard` zodat ingelogde gebruikers
+ *   automatisch naar hun eigen startpagina gaan).
+ * - Alle beveiligde pagina's draaien binnen `ShellComponent` (sidebar + `<router-outlet>`)
+ *   achter `authGuard`, aangevuld met `roleGuard(...)` per pagina.
+ *
+ * Let op voor verdediging: frontend route-guards verbeteren uitsluitend de UX;
+ * de echte beveiliging en RBAC worden altijd hard op de Express-backend afgedwongen.
+ */
 import { Routes } from '@angular/router';
 import { authGuard, defaultRouteGuard, guestGuard, roleGuard } from './core/guards/auth.guard';
 import { ShellComponent } from './layout/shell.component';
@@ -52,10 +64,12 @@ export const routes: Routes = [
         canActivate: [roleGuard('SUPERADMIN', 'SECURITY')],
       },
       {
+        // Elke ingelogde rol mag het eigen profiel openen (SECURITY alleen read-only)
         path: 'profile',
         component: ProfileComponent,
       },
       {
+        // Lege root-URL stuurt via defaultRouteGuard door naar de startpagina van de huidige rol
         path: '',
         pathMatch: 'full',
         canActivate: [defaultRouteGuard],
@@ -64,6 +78,7 @@ export const routes: Routes = [
     ],
   },
   {
+    // Onbekende URL's terugleiden naar `/login` (guestGuard stuurt ingelogde gebruikers verder)
     path: '**',
     redirectTo: 'login',
   },

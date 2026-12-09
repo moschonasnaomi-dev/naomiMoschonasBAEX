@@ -1,16 +1,29 @@
+/**
+ * Gedeelde validatie-, opmaak- en databasehulpfuncties voor alle API-routes.
+ *
+ * Centraliseert:
+ * - Invoervalidatie (IDs, e-mailadressen, verplichte/optionele strings, ISO-datums)
+ * - Berekening van de effectieve badgestatus (`ACTIVE`, `PENDING`, `EXPIRED`, `INACTIVE`, `REVOKED`)
+ * - Ophalen en formatteren van badgeowners inclusief gekoppelde serverruimtes
+ * - Tenant-veilige vervanging van serverruimte-koppelingen (`replaceBadgeServerRooms`)
+ * - Vertaling van SQLite constraint-fouten naar nette HTTP 400/409 responses
+ */
 import crypto from 'node:crypto';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Parst een waarde naar een positief geheel getal (> 0), of `null` als dit ongeldig is. */
 export function parsePositiveInt(value) {
   const num = Number(value);
   return Number.isInteger(num) && num > 0 ? num : null;
 }
 
+/** Controleert of een string een geldig e-mailformaat heeft. */
 export function isValidEmail(value) {
   return typeof value === 'string' && EMAIL_REGEX.test(value.trim());
 }
 
+/** Trimt een verplichte tekstwaarde; retourneert `null` bij niet-string of lege waarde. */
 export function parseRequiredString(value) {
   if (typeof value !== 'string') {
     return null;
@@ -19,6 +32,11 @@ export function parseRequiredString(value) {
   return trimmed ? trimmed : null;
 }
 
+/**
+ * Valideert een optioneel tekstveld:
+ * - `undefined`, `null` of `""` worden genormaliseerd naar `{ valid: true, value: null }`.
+ * - Niet-strings (zoals objecten/nummers) geven `{ valid: false, value: null }`.
+ */
 export function parseOptionalString(value) {
   if (value === undefined || value === null || value === '') {
     return { valid: true, value: null };
@@ -30,6 +48,7 @@ export function parseOptionalString(value) {
   return { valid: true, value: trimmed || null };
 }
 
+/** Controleert of een string als geldige datum/tijd kan worden geparst. */
 export function isValidIsoDate(value) {
   if (typeof value !== 'string' || !value.trim()) {
     return false;
@@ -38,10 +57,19 @@ export function isValidIsoDate(value) {
   return !Number.isNaN(timestamp);
 }
 
+/** Zet elke geldige datumstring om naar een uniforme UTC ISO-8601 string. */
 export function normalizeIsoDate(value) {
   return new Date(Date.parse(value)).toISOString();
 }
 
+/**
+ * Berekent de actuele ('effectieve') status van een badge op tijdstip `now`.
+ *
+ * Waarom apart van de opgeslagen `status`?
+ * Een tijdelijke badge kan in de database nog op `ACTIVE` staan, terwijl `valid_until`
+ * inmiddels verstreken is (`EXPIRED`) of `valid_from` nog in de toekomst ligt (`PENDING`).
+ * Door dit dynamisch te berekenen is de status altijd 100% actueel zonder cronjob.
+ */
 export function computeEffectiveBadgeStatus(badge, now = new Date()) {
   const validFromMs = badge.valid_from ? Date.parse(badge.valid_from) : null;
   const validUntilMs = badge.valid_until ? Date.parse(badge.valid_until) : null;
@@ -70,6 +98,10 @@ export function computeEffectiveBadgeStatus(badge, now = new Date()) {
   };
 }
 
+/**
+ * Genereert een unieke, leesbare badge-code op basis van de bedrijfsnaam
+ * plus 3 cryptografisch willekeurige bytes (bijv. `BDG-CLOU-A1B2C3`).
+ */
 export function generateBadgeCode(companyName = 'DC') {
   const prefix = companyName
     .replace(/[^a-zA-Z0-9]/g, '')
@@ -80,6 +112,9 @@ export function generateBadgeCode(companyName = 'DC') {
   return `BDG-${prefix}-${randomPart}`;
 }
 
+/**
+ * Haalt alle serverruimtes op waartoe een badge toegang heeft, inclusief zaal- en datacenterinfo.
+ */
 export function getBadgeAssignedRooms(db, badgeId) {
   return db
     .prepare(`
@@ -97,6 +132,10 @@ export function getBadgeAssignedRooms(db, badgeId) {
     .all(badgeId);
 }
 
+/**
+ * Vormt een gecombineerde SQL-rij (`users` + `companies` + `badges`) om naar het
+ * geneste JSON-formaat dat de API en Angular-frontend verwachten.
+ */
 export function formatBadgeOwnerRow(db, row) {
   if (!row) return null;
 
@@ -151,6 +190,7 @@ const BADGEOWNER_SELECT = `
   LEFT JOIN badges b ON b.user_id = u.id
 `;
 
+/** Haalt één specifieke badgeowner op (inclusief badge en serverruimtes), of `null`. */
 export function getBadgeOwnerById(db, userId) {
   const row = db
     .prepare(`${BADGEOWNER_SELECT} WHERE u.id = ? AND u.role = 'BADGEOWNER'`)
@@ -158,6 +198,10 @@ export function getBadgeOwnerById(db, userId) {
   return formatBadgeOwnerRow(db, row);
 }
 
+/**
+ * Haalt een gefilterde lijst badgeowners op (op bedrijf, zoekterm en/of effectieve badgestatus).
+ * Gebruikt altijd geparametriseerde queries (`?`) om SQL-injectie uit te sluiten.
+ */
 export function listBadgeOwners(db, { companyId = null, search = null, status = null } = {}) {
   const conditions = [`u.role = 'BADGEOWNER'`];
   const params = [];
@@ -184,6 +228,7 @@ export function listBadgeOwners(db, { companyId = null, search = null, status = 
 
   let result = rows.map((row) => formatBadgeOwnerRow(db, row));
 
+  // Filter op effectieve status gebeurt in JS omdat EXPIRED/PENDING dynamisch op tijd berekend worden
   if (status && status.trim()) {
     const targetStatus = status.trim().toUpperCase();
     result = result.filter(
@@ -197,7 +242,7 @@ export function listBadgeOwners(db, { companyId = null, search = null, status = 
 /**
  * Controleert of alle opgegeven server_room_ids bestaan en tot het juiste bedrijf behoren,
  * en vervangt daarna de koppelingen voor de badge.
- * Moet binnen een actieve transactie worden aangeroepen (of eigen transactie beheren).
+ * Moet binnen een actieve transactie worden aangeroepen zodat bij een fout alles wordt teruggedraaid.
  */
 export function replaceBadgeServerRooms(db, { badgeId, ownerCompanyId, serverRoomIds, grantedBy }) {
   if (!Array.isArray(serverRoomIds)) {
@@ -206,6 +251,7 @@ export function replaceBadgeServerRooms(db, { badgeId, ownerCompanyId, serverRoo
     throw err;
   }
 
+  // Dedupliceer IDs en valideer dat elk element een positief geheel getal is
   const uniqueIds = [...new Set(serverRoomIds.map((id) => parsePositiveInt(id)))];
   if (uniqueIds.some((id) => id === null)) {
     const err = new Error('Alle server_room_ids moeten geldige positieve gehele getallen zijn.');
@@ -219,6 +265,7 @@ export function replaceBadgeServerRooms(db, { badgeId, ownerCompanyId, serverRoo
       .prepare(`SELECT id, code, company_id FROM server_rooms WHERE id IN (${placeholders})`)
       .all(...uniqueIds);
 
+    // Controleer of alle opgegeven serverruimte-IDs daadwerkelijk bestaan
     if (rooms.length !== uniqueIds.length) {
       const foundIds = new Set(rooms.map((r) => r.id));
       const missing = uniqueIds.filter((id) => !foundIds.has(id));
@@ -227,6 +274,7 @@ export function replaceBadgeServerRooms(db, { badgeId, ownerCompanyId, serverRoo
       throw err;
     }
 
+    // Tenant-isolatie: een badgeowner mag NOOIT toegang krijgen tot een serverruimte van een ander bedrijf
     const unauthorizedRooms = rooms.filter((r) => r.company_id !== ownerCompanyId);
     if (unauthorizedRooms.length > 0) {
       const codes = unauthorizedRooms.map((r) => r.code).join(', ');
@@ -238,6 +286,7 @@ export function replaceBadgeServerRooms(db, { badgeId, ownerCompanyId, serverRoo
     }
   }
 
+  // Vervang de bestaande koppelingen atomisch (binnen de omliggende transactie)
   db.prepare('DELETE FROM badge_server_rooms WHERE badge_id = ?').run(badgeId);
 
   const insertStmt = db.prepare(`
@@ -250,6 +299,12 @@ export function replaceBadgeServerRooms(db, { badgeId, ownerCompanyId, serverRoo
   }
 }
 
+/**
+ * Vertaalt technische SQLite-constraintfouten naar begrijpelijke HTTP-foutcodes:
+ * - UNIQUE / FOREIGN KEY -> 409 Conflict
+ * - CHECK constraint     -> 400 Bad Request
+ * Alle andere fouten gaan door naar de centrale Express error-handler (`next(err)`).
+ */
 export function handleSqliteError(err, res, next) {
   if (err && typeof err.message === 'string') {
     if (err.message.includes('UNIQUE constraint failed')) {
