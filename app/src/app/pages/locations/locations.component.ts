@@ -304,12 +304,12 @@ interface FloorplanDatacenterGroup {
                 <select
                   name="roomCompanyId"
                   class="form-control"
-                  [ngModel]="roomForm().company_id ?? ''"
-                  (ngModelChange)="patchRoomForm({ company_id: $event === '' ? null : +$event })"
+                  [ngModel]="roomForm().company_id"
+                  (ngModelChange)="patchRoomForm({ company_id: $event })"
                 >
-                  <option value="">-- Niet toegewezen --</option>
+                  <option [ngValue]="null">-- Niet toegewezen --</option>
                   @for (c of companies(); track c.id) {
-                    <option [value]="c.id">{{ c.name }}</option>
+                    <option [ngValue]="c.id">{{ c.name }}</option>
                   }
                 </select>
               </div>
