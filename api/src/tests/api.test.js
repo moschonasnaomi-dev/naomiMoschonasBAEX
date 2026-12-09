@@ -1,0 +1,418 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const backendRoot = path.resolve(__dirname, '..', '..');
+const testDbPath = path.join(backendRoot, 'data', 'test-datacenter.sqlite');
+
+process.env.DB_PATH = testDbPath;
+process.env.SCANNER_API_KEY = 'test-scanner-secret';
+
+// Seed de geïsoleerde testdatabase voordat de app geladen wordt
+execFileSync(process.execPath, [path.join(backendRoot, 'src', 'db', 'seed.js')], {
+  env: { ...process.env, DB_PATH: testDbPath },
+  stdio: 'pipe',
+});
+
+const { default: app } = await import('../app.js');
+const { initializeDatabase, closeDatabase } = await import('../db/database.js');
+
+let server;
+let baseUrl;
+const tokens = {};
+
+async function api(route, { method = 'GET', token = null, body = null, headers = {} } = {}) {
+  const reqHeaders = { ...headers };
+  if (token) reqHeaders.Authorization = `Bearer ${token}`;
+  if (body !== null) reqHeaders['Content-Type'] = 'application/json';
+
+  const res = await fetch(`${baseUrl}${route}`, {
+    method,
+    headers: reqHeaders,
+    body: body !== null ? JSON.stringify(body) : undefined,
+  });
+
+  const data = await res.json();
+  return { status: res.status, data };
+}
+
+async function login(email) {
+  const res = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email, password: 'Password123!' },
+  });
+  assert.equal(res.status, 200, `Login mislukt voor ${email}`);
+  return res.data.token;
+}
+
+before(async () => {
+  initializeDatabase();
+  await new Promise((resolve) => {
+    server = app.listen(0, () => {
+      baseUrl = `http://127.0.0.1:${server.address().port}`;
+      resolve();
+    });
+  });
+
+  tokens.superadmin = await login('superadmin@datacenter.local');
+  tokens.noc = await login('noc@datacenter.local');
+  tokens.security = await login('security@datacenter.local');
+  tokens.clientCc = await login('client.cloudcore@datacenter.local');
+  tokens.clientFs = await login('client.finsecure@datacenter.local');
+  tokens.badgeowner = await login('jan.devries@cloudcore.example');
+});
+
+after(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  closeDatabase();
+  for (const suffix of ['', '-wal', '-shm']) {
+    const file = `${testDbPath}${suffix}`;
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+  }
+});
+
+test('SUPERADMIN heeft volledige toegang tot locaties, companies en gebruikers', async () => {
+  const dcRes = await api('/api/datacenters', {
+    method: 'POST',
+    token: tokens.superadmin,
+    body: {
+      name: 'Rotterdam West DC',
+      code: 'DC-RTM-01',
+      city: 'Rotterdam',
+      country: 'Nederland',
+      address: 'Havenstraat 50, Rotterdam',
+    },
+  });
+  assert.equal(dcRes.status, 201);
+  const dcId = dcRes.data.datacenter.id;
+
+  const hallRes = await api('/api/halls', {
+    method: 'POST',
+    token: tokens.superadmin,
+    body: { datacenter_id: dcId, name: 'Zaal C', code: 'RTM1-HC', floor: 'Begane grond' },
+  });
+  assert.equal(hallRes.status, 201);
+  const hallId = hallRes.data.hall.id;
+
+  const roomRes = await api('/api/server-rooms', {
+    method: 'POST',
+    token: tokens.superadmin,
+    body: { hall_id: hallId, company_id: 1, name: 'Temp Room', code: 'RTM1-HC-SR99' },
+  });
+  assert.equal(roomRes.status, 201);
+
+  const delDc = await api(`/api/datacenters/${dcId}`, {
+    method: 'DELETE',
+    token: tokens.superadmin,
+  });
+  assert.equal(delDc.status, 200);
+});
+
+test('NOC_ADMIN kan clients & badgeowners beheren maar geen locaties of interne admins', async () => {
+  // Geblokkeerd op datacenter aanmaken
+  const dcAttempt = await api('/api/datacenters', {
+    method: 'POST',
+    token: tokens.noc,
+    body: { name: 'X', code: 'X', city: 'X', country: 'X', address: 'X' },
+  });
+  assert.equal(dcAttempt.status, 403);
+
+  // Geblokkeerd op aanmaken SUPERADMIN of SECURITY
+  const adminAttempt = await api('/api/users', {
+    method: 'POST',
+    token: tokens.noc,
+    body: {
+      email: 'fake.admin@datacenter.local',
+      password: 'Password123!',
+      role: 'SECURITY',
+      first_name: 'Fake',
+      last_name: 'Sec',
+    },
+  });
+  assert.equal(adminAttempt.status, 403);
+
+  // Wel toegestaan: CLIENT aanmaken en verwijderen
+  const createClient = await api('/api/users', {
+    method: 'POST',
+    token: tokens.noc,
+    body: {
+      email: 'client.extra@datacenter.local',
+      password: 'Password123!',
+      role: 'CLIENT',
+      first_name: 'Extra',
+      last_name: 'Client',
+      company_id: 2,
+    },
+  });
+  assert.equal(createClient.status, 201);
+
+  const deleteClient = await api(`/api/users/${createClient.data.user.id}`, {
+    method: 'DELETE',
+    token: tokens.noc,
+  });
+  assert.equal(deleteClient.status, 200);
+});
+
+test('SECURITY heeft uitsluitend read-only toegang tot badgeowners en logs', async () => {
+  const listRes = await api('/api/badgeowners', { token: tokens.security });
+  assert.equal(listRes.status, 200);
+  assert.ok(listRes.data.badgeowners.length >= 5);
+
+  const logsRes = await api('/api/scanners/logs', { token: tokens.security });
+  assert.equal(logsRes.status, 200);
+
+  // Geblokkeerd op mutaties en andere resources
+  const createAttempt = await api('/api/badgeowners', {
+    method: 'POST',
+    token: tokens.security,
+    body: {
+      email: 'nope@cloudcore.example',
+      password: 'Password123!',
+      first_name: 'No',
+      last_name: 'Write',
+      company_id: 1,
+    },
+  });
+  assert.equal(createAttempt.status, 403);
+
+  const companiesAttempt = await api('/api/companies', { token: tokens.security });
+  assert.equal(companiesAttempt.status, 403);
+
+  const usersAttempt = await api('/api/users', { token: tokens.security });
+  assert.equal(usersAttempt.status, 403);
+});
+
+test('CLIENT is strikt geïsoleerd tot eigen company voor badgeowners en serverruimtes', async () => {
+  // Ziet alleen eigen serverruimtes, zelfs als ?company_id=2 wordt meegegeven
+  const roomsRes = await api('/api/server-rooms?company_id=2', { token: tokens.clientCc });
+  assert.equal(roomsRes.status, 200);
+  assert.ok(roomsRes.data.server_rooms.length > 0);
+  assert.ok(roomsRes.data.server_rooms.every((r) => r.company_id === 1));
+
+  // Ziet alleen eigen badgeowners
+  const boList = await api('/api/badgeowners', { token: tokens.clientCc });
+  assert.equal(boList.status, 200);
+  assert.ok(boList.data.badgeowners.every((b) => b.company_id === 1));
+
+  // Haal serverruimte van FinSecure (company 2) op als superadmin
+  const fsRooms = await api('/api/server-rooms?company_id=2', { token: tokens.superadmin });
+  const finSecureRoomId = fsRooms.data.server_rooms[0].id;
+  const cloudCoreRoomId = roomsRes.data.server_rooms[0].id;
+
+  // FinSecure badgeowner ID ophalen
+  const fsBadgeowners = await api('/api/badgeowners', { token: tokens.clientFs });
+  const fsBadgeownerId = fsBadgeowners.data.badgeowners[0].id;
+
+  // CloudCore client mag FinSecure badgeowner NIET bekijken of wijzigen
+  const crossRead = await api(`/api/badgeowners/${fsBadgeownerId}`, { token: tokens.clientCc });
+  assert.equal(crossRead.status, 403);
+
+  const crossAssign = await api(`/api/badgeowners/${fsBadgeownerId}/server-rooms`, {
+    method: 'PUT',
+    token: tokens.clientCc,
+    body: { server_room_ids: [cloudCoreRoomId] },
+  });
+  assert.equal(crossAssign.status, 403);
+
+  // CloudCore client mag GEEN badgeowner aanmaken voor company 2
+  const crossCreate = await api('/api/badgeowners', {
+    method: 'POST',
+    token: tokens.clientCc,
+    body: {
+      email: 'cross@finsecure.example',
+      password: 'Password123!',
+      first_name: 'Cross',
+      last_name: 'Attempt',
+      company_id: 2,
+      badge_type: 'PERMANENT',
+    },
+  });
+  assert.equal(crossCreate.status, 403);
+
+  // Tijdelijke badge zonder einddatum wordt geweigerd (400)
+  const tempWithoutEnd = await api('/api/badgeowners', {
+    method: 'POST',
+    token: tokens.clientCc,
+    body: {
+      email: 'temp.invalid@cloudcore.example',
+      password: 'Password123!',
+      first_name: 'Temp',
+      last_name: 'Invalid',
+      badge_type: 'TEMPORARY',
+    },
+  });
+  assert.equal(tempWithoutEnd.status, 400);
+
+  // Tijdelijke badge met geldige einddatum en eigen serverruimte aanmaken
+  const futureIso = new Date(Date.now() + 7 * 86400000).toISOString();
+  const validTemp = await api('/api/badgeowners', {
+    method: 'POST',
+    token: tokens.clientCc,
+    body: {
+      email: 'temp.valid@cloudcore.example',
+      password: 'Password123!',
+      first_name: 'Temp',
+      last_name: 'Valid',
+      badge_type: 'TEMPORARY',
+      valid_until: futureIso,
+      server_room_ids: [cloudCoreRoomId],
+    },
+  });
+  assert.equal(validTemp.status, 201);
+  const newBoId = validTemp.data.badgeowner.id;
+
+  // Proberen FinSecure serverruimte toe te wijzen aan eigen badgeowner -> 403
+  const illegalRoomAssign = await api(`/api/badgeowners/${newBoId}/server-rooms`, {
+    method: 'PUT',
+    token: tokens.clientCc,
+    body: { server_room_ids: [cloudCoreRoomId, finSecureRoomId] },
+  });
+  assert.equal(illegalRoomAssign.status, 403);
+
+  // Opruimen
+  const delRes = await api(`/api/badgeowners/${newBoId}`, {
+    method: 'DELETE',
+    token: tokens.clientCc,
+  });
+  assert.equal(delRes.status, 200);
+});
+
+test('BADGEOWNER kan uitsluitend eigen persoonlijke gegevens aanpassen', async () => {
+  const meRes = await api('/api/profile', { token: tokens.badgeowner });
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.data.profile.badge.badge_code, 'BDG-CC-1001');
+
+  // Persoonlijke gegevens aanpassen lukt
+  const updateOk = await api('/api/profile', {
+    method: 'PUT',
+    token: tokens.badgeowner,
+    body: { first_name: 'Jan-Willem', phone: '+31 6 9999 8888' },
+  });
+  assert.equal(updateOk.status, 200);
+  assert.equal(updateOk.data.profile.first_name, 'Jan-Willem');
+
+  // Poging om eigen rol of badge status aan te passen -> 403
+  const tamperRole = await api('/api/profile', {
+    method: 'PUT',
+    token: tokens.badgeowner,
+    body: { role: 'SUPERADMIN' },
+  });
+  assert.equal(tamperRole.status, 403);
+
+  const tamperBadge = await api('/api/profile', {
+    method: 'PUT',
+    token: tokens.badgeowner,
+    body: { status: 'ACTIVE', server_room_ids: [1, 2, 3] },
+  });
+  assert.equal(tamperBadge.status, 403);
+
+  // Geen toegang tot management routes
+  const boList = await api('/api/badgeowners', { token: tokens.badgeowner });
+  assert.equal(boList.status, 403);
+});
+
+test('Entry point scanner (POST /api/scanners/verify) controleert alle toegangsregels', async () => {
+  const scannerHeaders = { 'x-scanner-api-key': 'test-scanner-secret' };
+
+  // Zonder auth/api-key -> 401
+  const noAuth = await api('/api/scanners/verify', {
+    method: 'POST',
+    body: { badge_code: 'BDG-CC-1001', server_room_code: 'AMS1-HA-SR01' },
+  });
+  assert.equal(noAuth.status, 401);
+
+  // Client JWT zonder scanner-key -> 403
+  const clientScanner = await api('/api/scanners/verify', {
+    method: 'POST',
+    token: tokens.clientCc,
+    body: { badge_code: 'BDG-CC-1001', server_room_code: 'AMS1-HA-SR01' },
+  });
+  assert.equal(clientScanner.status, 403);
+
+  // 1. Actieve permanente badge + toegewezen ruimte -> TOEGANG VERLEEND
+  const grantedPerm = await api('/api/scanners/verify', {
+    method: 'POST',
+    headers: scannerHeaders,
+    body: { badge_code: 'BDG-CC-1001', server_room_code: 'AMS1-HA-SR01' },
+  });
+  assert.equal(grantedPerm.status, 200);
+  assert.equal(grantedPerm.data.granted, true);
+  assert.equal(grantedPerm.data.code, 'ACCESS_GRANTED');
+
+  // 2. Actieve permanente badge + NIET-toegewezen ruimte van EIGEN bedrijf -> GEWEIGERD
+  const deniedUnassigned = await api('/api/scanners/verify', {
+    method: 'POST',
+    headers: scannerHeaders,
+    body: { badge_code: 'BDG-CC-1001', server_room_code: 'AMS1-HB-SR01' },
+  });
+  assert.equal(deniedUnassigned.status, 200);
+  assert.equal(deniedUnassigned.data.granted, false);
+  assert.equal(deniedUnassigned.data.code, 'ROOM_ACCESS_DENIED');
+
+  // 3. Actieve permanente badge + ruimte van ANDER bedrijf -> GEWEIGERD
+  const deniedCompany = await api('/api/scanners/verify', {
+    method: 'POST',
+    headers: scannerHeaders,
+    body: { badge_code: 'BDG-CC-1001', server_room_code: 'AMS1-HA-SR02' },
+  });
+  assert.equal(deniedCompany.status, 200);
+  assert.equal(deniedCompany.data.granted, false);
+  assert.equal(deniedCompany.data.code, 'COMPANY_MISMATCH');
+
+  // 4. Actieve tijdelijke badge (nog geldig) + toegewezen ruimte -> TOEGANG VERLEEND
+  const grantedTemp = await api('/api/scanners/verify', {
+    method: 'POST',
+    headers: scannerHeaders,
+    body: { badge_code: 'BDG-CC-1002', server_room_code: 'AMS1-HA-SR01' },
+  });
+  assert.equal(grantedTemp.status, 200);
+  assert.equal(grantedTemp.data.granted, true);
+  assert.equal(grantedTemp.data.code, 'ACCESS_GRANTED');
+
+  // 5. Verlopen tijdelijke badge -> GEWEIGERD (BADGE_EXPIRED)
+  const deniedExpired = await api('/api/scanners/verify', {
+    method: 'POST',
+    headers: scannerHeaders,
+    body: { badge_code: 'BDG-CC-1003', server_room_code: 'AMS1-HB-SR01' },
+  });
+  assert.equal(deniedExpired.status, 200);
+  assert.equal(deniedExpired.data.granted, false);
+  assert.equal(deniedExpired.data.code, 'BADGE_EXPIRED');
+
+  // 6. Ingetrokken badge (REVOKED) -> GEWEIGERD (BADGE_INACTIVE)
+  const deniedRevoked = await api('/api/scanners/verify', {
+    method: 'POST',
+    headers: scannerHeaders,
+    body: { badge_code: 'BDG-FS-2002', server_room_code: 'BRU1-HA-SR02' },
+  });
+  assert.equal(deniedRevoked.status, 200);
+  assert.equal(deniedRevoked.data.granted, false);
+  assert.equal(deniedRevoked.data.code, 'BADGE_INACTIVE');
+
+  // 7. Onbekende badge -> GEWEIGERD (BADGE_NOT_FOUND)
+  const unknownBadge = await api('/api/scanners/verify', {
+    method: 'POST',
+    headers: scannerHeaders,
+    body: { badge_code: 'BDG-UNKNOWN-999', server_room_code: 'AMS1-HA-SR01' },
+  });
+  assert.equal(unknownBadge.status, 200);
+  assert.equal(unknownBadge.data.granted, false);
+  assert.equal(unknownBadge.data.code, 'BADGE_NOT_FOUND');
+
+  // 8. Onbekende serverruimte -> 404 (ROOM_NOT_FOUND)
+  const unknownRoom = await api('/api/scanners/verify', {
+    method: 'POST',
+    headers: scannerHeaders,
+    body: { badge_code: 'BDG-CC-1001', server_room_code: 'DOES-NOT-EXIST' },
+  });
+  assert.equal(unknownRoom.status, 404);
+  assert.equal(unknownRoom.data.granted, false);
+  assert.equal(unknownRoom.data.code, 'ROOM_NOT_FOUND');
+});

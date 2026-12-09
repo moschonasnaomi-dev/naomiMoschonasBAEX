@@ -1,0 +1,391 @@
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import { getDb } from '../db/database.js';
+import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js';
+import { parsePositiveInt, handleSqliteError } from '../utils/badge.helpers.js';
+
+const router = express.Router();
+
+const ALL_ROLES = Object.values(ROLES);
+const NOC_MANAGED_ROLES = [ROLES.CLIENT, ROLES.BADGEOWNER];
+
+const USER_SELECT = `
+  SELECT u.id, u.email, u.role, u.first_name, u.last_name, u.phone,
+         u.company_id, u.is_active, u.created_at, u.updated_at,
+         c.name AS company_name
+  FROM users u
+  LEFT JOIN companies c ON c.id = u.company_id
+`;
+
+function formatUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    first_name: row.first_name,
+    last_name: row.last_name,
+    phone: row.phone,
+    company_id: row.company_id,
+    company_name: row.company_name,
+    is_active: row.is_active === 1,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+// GET /api/users
+router.get(
+  '/',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  (req, res, next) => {
+    try {
+      const db = getDb();
+      const conditions = [];
+      const params = [];
+
+      if (req.user.role === ROLES.NOC_ADMIN) {
+        if (req.query.role !== undefined) {
+          const requestedRole = String(req.query.role).trim().toUpperCase();
+          if (!NOC_MANAGED_ROLES.includes(requestedRole)) {
+            return res.status(403).json({
+              error: 'NOC Admins hebben uitsluitend toegang tot clients en badgeowners.',
+            });
+          }
+          conditions.push('u.role = ?');
+          params.push(requestedRole);
+        } else {
+          conditions.push("u.role IN ('CLIENT', 'BADGEOWNER')");
+        }
+      } else if (req.query.role !== undefined) {
+        const requestedRole = String(req.query.role).trim().toUpperCase();
+        if (!ALL_ROLES.includes(requestedRole)) {
+          return res.status(400).json({ error: 'Ongeldige rolfilter.' });
+        }
+        conditions.push('u.role = ?');
+        params.push(requestedRole);
+      }
+
+      if (req.query.company_id !== undefined) {
+        const companyId = parsePositiveInt(req.query.company_id);
+        if (!companyId) {
+          return res.status(400).json({ error: 'Ongeldige company_id parameter.' });
+        }
+        conditions.push('u.company_id = ?');
+        params.push(companyId);
+      }
+
+      const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const rows = db
+        .prepare(`${USER_SELECT} ${whereClause} ORDER BY u.role, u.last_name, u.first_name`)
+        .all(...params);
+
+      return res.json({ users: rows.map(formatUser) });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// GET /api/users/:id
+router.get(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig gebruikers-ID.' });
+      }
+
+      const db = getDb();
+      const row = db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(id);
+      if (!row) {
+        return res.status(404).json({ error: 'Gebruiker niet gevonden.' });
+      }
+
+      if (req.user.role === ROLES.NOC_ADMIN && !NOC_MANAGED_ROLES.includes(row.role)) {
+        return res.status(403).json({
+          error: 'NOC Admins mogen alleen clients en badgeowners raadplegen.',
+        });
+      }
+
+      return res.json({ user: formatUser(row) });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// POST /api/users
+router.post(
+  '/',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  async (req, res, next) => {
+    try {
+      const { email, password, role, first_name, last_name, phone, company_id, is_active } =
+        req.body ?? {};
+
+      const normalizedRole = typeof role === 'string' ? role.trim().toUpperCase() : '';
+      if (!ALL_ROLES.includes(normalizedRole)) {
+        return res.status(400).json({
+          error: `Ongeldige rol. Kies uit: ${ALL_ROLES.join(', ')}.`,
+        });
+      }
+
+      if (normalizedRole === ROLES.BADGEOWNER) {
+        return res.status(400).json({
+          error: 'Gebruik POST /api/badgeowners om een badgeowner inclusief badge aan te maken.',
+        });
+      }
+
+      if (req.user.role === ROLES.NOC_ADMIN && normalizedRole !== ROLES.CLIENT) {
+        return res.status(403).json({
+          error: 'NOC Admins mogen alleen CLIENT-accounts (of badgeowners via /api/badgeowners) aanmaken.',
+        });
+      }
+
+      if (!email?.trim() || !password || !first_name?.trim() || !last_name?.trim()) {
+        return res.status(400).json({
+          error: 'Velden email, password, first_name en last_name zijn verplicht.',
+        });
+      }
+
+      if (typeof password !== 'string' || password.length < 6) {
+        return res.status(400).json({
+          error: 'Wachtwoord moet minimaal 6 tekens bevatten.',
+        });
+      }
+
+      const db = getDb();
+      let resolvedCompanyId = null;
+
+      if (normalizedRole === ROLES.CLIENT) {
+        resolvedCompanyId = parsePositiveInt(company_id);
+        if (!resolvedCompanyId) {
+          return res.status(400).json({
+            error: 'Een CLIENT-account moet aan een geldige company_id gekoppeld worden.',
+          });
+        }
+        const company = db
+          .prepare('SELECT id FROM companies WHERE id = ?')
+          .get(resolvedCompanyId);
+        if (!company) {
+          return res.status(404).json({ error: 'Opgegeven company niet gevonden.' });
+        }
+      } else if (company_id !== undefined && company_id !== null && company_id !== '') {
+        return res.status(400).json({
+          error: `Rol ${normalizedRole} mag niet gekoppeld worden aan een company_id.`,
+        });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 10);
+      const activeFlag = is_active === false || is_active === 0 ? 0 : 1;
+
+      const result = db
+        .prepare(`
+          INSERT INTO users (email, password_hash, role, first_name, last_name, phone, company_id, is_active)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          email.trim().toLowerCase(),
+          passwordHash,
+          normalizedRole,
+          first_name.trim(),
+          last_name.trim(),
+          phone ? String(phone).trim() : null,
+          resolvedCompanyId,
+          activeFlag
+        );
+
+      const created = db
+        .prepare(`${USER_SELECT} WHERE u.id = ?`)
+        .get(Number(result.lastInsertRowid));
+
+      return res.status(201).json({ user: formatUser(created) });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);
+
+// PUT /api/users/:id
+router.put(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  async (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig gebruikers-ID.' });
+      }
+
+      const db = getDb();
+      const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Gebruiker niet gevonden.' });
+      }
+
+      if (existing.role === ROLES.BADGEOWNER) {
+        return res.status(400).json({
+          error: 'Gebruik PUT /api/badgeowners/:id om een badgeowner te wijzigen.',
+        });
+      }
+
+      if (req.user.role === ROLES.NOC_ADMIN && existing.role !== ROLES.CLIENT) {
+        return res.status(403).json({
+          error: 'NOC Admins mogen alleen CLIENT-accounts wijzigen.',
+        });
+      }
+
+      const nextRole =
+        req.body?.role !== undefined
+          ? String(req.body.role).trim().toUpperCase()
+          : existing.role;
+
+      if (!ALL_ROLES.includes(nextRole) || nextRole === ROLES.BADGEOWNER) {
+        return res.status(400).json({ error: 'Ongeldige doelrol.' });
+      }
+
+      if (req.user.role === ROLES.NOC_ADMIN && nextRole !== ROLES.CLIENT) {
+        return res.status(403).json({
+          error: 'NOC Admins mogen de rol van een account niet wijzigen naar een andere rol.',
+        });
+      }
+
+      if (id === req.user.id) {
+        if (nextRole !== req.user.role) {
+          return res.status(400).json({ error: 'Je kunt je eigen rol niet wijzigen.' });
+        }
+        if (req.body?.is_active === false || req.body?.is_active === 0) {
+          return res.status(400).json({ error: 'Je kunt je eigen account niet deactiveren.' });
+        }
+      }
+
+      const email =
+        req.body?.email !== undefined
+          ? String(req.body.email).trim().toLowerCase()
+          : existing.email;
+      const firstName =
+        req.body?.first_name !== undefined
+          ? String(req.body.first_name).trim()
+          : existing.first_name;
+      const lastName =
+        req.body?.last_name !== undefined
+          ? String(req.body.last_name).trim()
+          : existing.last_name;
+      const phone =
+        req.body?.phone !== undefined
+          ? req.body.phone
+            ? String(req.body.phone).trim()
+            : null
+          : existing.phone;
+      const isActive =
+        req.body?.is_active !== undefined
+          ? req.body.is_active === true || req.body.is_active === 1
+            ? 1
+            : 0
+          : existing.is_active;
+
+      if (!email || !firstName || !lastName) {
+        return res.status(400).json({
+          error: 'Velden email, first_name en last_name mogen niet leeg zijn.',
+        });
+      }
+
+      let resolvedCompanyId = existing.company_id;
+      if (nextRole === ROLES.CLIENT) {
+        if (req.body?.company_id !== undefined) {
+          resolvedCompanyId = parsePositiveInt(req.body.company_id);
+        }
+        if (!resolvedCompanyId) {
+          return res.status(400).json({
+            error: 'Een CLIENT-account vereist een geldige company_id.',
+          });
+        }
+        const company = db
+          .prepare('SELECT id FROM companies WHERE id = ?')
+          .get(resolvedCompanyId);
+        if (!company) {
+          return res.status(404).json({ error: 'Opgegeven company niet gevonden.' });
+        }
+      } else {
+        resolvedCompanyId = null;
+      }
+
+      let passwordHash = existing.password_hash;
+      if (req.body?.password !== undefined && req.body.password !== '') {
+        if (typeof req.body.password !== 'string' || req.body.password.length < 6) {
+          return res.status(400).json({
+            error: 'Wachtwoord moet minimaal 6 tekens bevatten.',
+          });
+        }
+        passwordHash = await bcrypt.hash(req.body.password, 10);
+      }
+
+      db.prepare(`
+        UPDATE users
+        SET email = ?, password_hash = ?, role = ?, first_name = ?, last_name = ?,
+            phone = ?, company_id = ?, is_active = ?, updated_at = datetime('now')
+        WHERE id = ?
+      `).run(
+        email,
+        passwordHash,
+        nextRole,
+        firstName,
+        lastName,
+        phone,
+        resolvedCompanyId,
+        isActive,
+        id
+      );
+
+      const updated = db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(id);
+      return res.json({ user: formatUser(updated) });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);
+
+// DELETE /api/users/:id
+router.delete(
+  '/:id',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig gebruikers-ID.' });
+      }
+
+      if (id === req.user.id) {
+        return res.status(400).json({ error: 'Je kunt je eigen account niet verwijderen.' });
+      }
+
+      const db = getDb();
+      const existing = db.prepare('SELECT id, role FROM users WHERE id = ?').get(id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Gebruiker niet gevonden.' });
+      }
+
+      if (req.user.role === ROLES.NOC_ADMIN && !NOC_MANAGED_ROLES.includes(existing.role)) {
+        return res.status(403).json({
+          error: 'NOC Admins mogen alleen clients en badgeowners verwijderen.',
+        });
+      }
+
+      db.prepare('DELETE FROM users WHERE id = ?').run(id);
+      return res.json({ message: 'Gebruiker verwijderd.' });
+    } catch (err) {
+      return handleSqliteError(err, res, next);
+    }
+  }
+);
+
+export default router;
