@@ -1,3 +1,14 @@
+/**
+ * Badgeowners & Badgebeheer (`/badgeowners`, voor `SUPERADMIN`, `NOC_ADMIN`, `SECURITY` en `CLIENT`).
+ *
+ * Functionaliteit per rol:
+ * - `SUPERADMIN` & `NOC_ADMIN`: volledig beheer over alle badgeowners, badges (PERMANENT/TEMPORARY,
+ *   geldigheidsperiode, status, 1-klik intrekken/heractiveren) en serverruimte-koppelingen.
+ * - `CLIENT`: volledig beheer, maar strikt beperkt tot badgeowners en serverruimtes van het eigen bedrijf.
+ * - `SECURITY`: strikt read-only (alleen bekijken, zoeken, detailmodal openen en CSV exporteren).
+ *
+ * Alle modals ondersteunen sluiten met `Escape` zonder een openstaande globale confirm-modal te verstoren.
+ */
 import { DatePipe } from '@angular/common';
 import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -14,6 +25,7 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
 import { UiFeedbackService } from '../../core/services/ui-feedback.service';
 import { buildCsvContent, triggerCsvDownload } from '../../core/utils/csv.util';
 
+/** Converteert een UTC ISO-string naar het lokale `YYYY-MM-DDTHH:mm` formaat voor `<input type="datetime-local">`. */
 function toLocalDateTimeInput(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);
@@ -119,6 +131,7 @@ export class BadgeownersComponent implements OnInit {
   readonly selectedModalRoomIds = signal<number[]>([]);
   readonly detailModalOwner = signal<BadgeOwner | null>(null);
 
+  // Biedt in het formulier altijd alleen serverruimtes aan van het gekozen (of eigen) bedrijf
   readonly availableRoomsForForm = computed(() => {
     const companyId = this.isClient()
       ? this.auth.currentUser()?.company_id
@@ -152,6 +165,7 @@ export class BadgeownersComponent implements OnInit {
     }
   }
 
+  /** Laadt per rol precies de benodigde datasets (SECURITY laadt geen bedrijven/ruimtes voor mutaties). */
   async loadAll(): Promise<void> {
     this.loading.set(true);
     this.errorMessage.set(null);
@@ -240,6 +254,7 @@ export class BadgeownersComponent implements OnInit {
     this.modalError.set(null);
   }
 
+  /** Reset eerder aangevinkte serverruimtes bij een bedrijfswissel zodat geen kruislingse ruimtes geselecteerd blijven. */
   onFormCompanyChange(companyId: number): void {
     this.form.update((f) => ({
       ...f,
@@ -268,6 +283,7 @@ export class BadgeownersComponent implements OnInit {
     });
   }
 
+  /** Maakt een badgeowner + badge + ruimtekoppelingen aan (`POST`) of werkt deze atomisch bij (`PUT`). */
   async saveBadgeOwner(): Promise<void> {
     this.saving.set(true);
     this.modalError.set(null);
@@ -372,6 +388,7 @@ export class BadgeownersComponent implements OnInit {
     }
   }
 
+  /** Snelactie om een badge na bevestiging direct in te trekken (`REVOKED`) of opnieuw te activeren (`ACTIVE`). */
   async quickToggleRevoke(bo: BadgeOwner, targetStatus: BadgeStatus): Promise<void> {
     const isRevoking = targetStatus === 'REVOKED';
     const confirmed = await this.ui.confirm({
@@ -401,6 +418,7 @@ export class BadgeownersComponent implements OnInit {
     }
   }
 
+  /** Exporteert de huidig gefilterde badgeowners naar een Excel-veilig UTF-8 CSV-bestand. */
   exportBadgeOwnersCsv(): void {
     const rows = this.filteredBadgeOwners().map((bo) => [
       `${bo.first_name} ${bo.last_name}`,

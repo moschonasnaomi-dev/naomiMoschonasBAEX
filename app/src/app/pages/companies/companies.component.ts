@@ -1,3 +1,10 @@
+/**
+ * Bedrijvenbeheer (`/companies`, uitsluitend `SUPERADMIN`).
+ *
+ * Volledige CRUD-pagina voor klantbedrijven (tenants) met live tellers voor gekoppelde
+ * clients, badgeowners en serverruimtes. Gebruikt Angular Signals voor formulier-state
+ * en `UiFeedbackService` voor bevestigingsmodals en toast-meldingen.
+ */
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Company } from '../../core/models';
@@ -175,6 +182,7 @@ export class CompaniesComponent implements OnInit {
     this.form.set({ name: '', contact_email: '', phone: '', address: '' });
   }
 
+  /** Maakt een nieuw bedrijf aan (`POST`) of werkt het geselecteerde bedrijf bij (`PUT`). */
   async saveCompany(): Promise<void> {
     this.errorMessage.set(null);
     try {
@@ -202,6 +210,7 @@ export class CompaniesComponent implements OnInit {
     }
   }
 
+  /** Verwijdert een bedrijf na bevestiging (backend weigert met 409 als er nog gebruikers aanhangen). */
   async deleteCompany(c: Company): Promise<void> {
     const confirmed = await this.ui.confirm({
       title: 'Company verwijderen',

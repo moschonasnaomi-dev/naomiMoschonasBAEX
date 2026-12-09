@@ -1,3 +1,13 @@
+/**
+ * Overzichtsdashboard & Security Analytics (`/dashboard`, uitsluitend `SUPERADMIN`).
+ *
+ * Laadt parallel (`Promise.all`) alle kernstatistieken + `GET /api/scanners/analytics` en berekent
+ * via Angular `computed()` signals:
+ * - KPI-tellers (actieve/geblokkeerde badges, bezettingsgraad)
+ * - Pure SVG donut-chart (`stroke-dashoffset` berekening zonder externe chart-library)
+ * - 7-daagse staafgrafiek en top weigeringsredenen
+ * - Actiegerichte security alerts (1-klik Noodstop/Intrekken) en verloop-radar (1-klik +30 dagen)
+ */
 import { DatePipe } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -27,6 +37,7 @@ export class DashboardComponent implements OnInit {
   private readonly ui = inject(UiFeedbackService);
   readonly auth = inject(AuthService);
 
+  // Omtrek van de SVG-cirkel (straal r = 46) voor het berekenen van `stroke-dashoffset` in de donut-chart
   readonly donutCircumference = 2 * Math.PI * 46;
 
   readonly loading = signal(false);
@@ -76,6 +87,7 @@ export class DashboardComponent implements OnInit {
     return Math.max(peak, 1);
   });
 
+  // Berekent hoeveel van de SVG-cirkel ongevuld blijft op basis van het percentage verleende scans
   readonly grantedDashOffset = computed(() => {
     const totals = this.analytics()?.totals;
     if (!totals || totals.total_scans === 0) {
@@ -98,6 +110,7 @@ export class DashboardComponent implements OnInit {
     await this.loadDashboard();
   }
 
+  /** Haalt alle dashboarddata parallel op zodat de pagina in één keer vlot laadt. */
   async loadDashboard(): Promise<void> {
     this.loading.set(true);
     this.errorMessage.set(null);
@@ -127,6 +140,10 @@ export class DashboardComponent implements OnInit {
     }
   }
 
+  /**
+   * 1-klik Noodstop bij een verdachte security alert (>= 3 weigeringen in 24u):
+   * vraagt eerst expliciete bevestiging via de eigen modal en zet de badge op `REVOKED`.
+   */
   async quickRevokeBadge(alert: SuspiciousAlert): Promise<void> {
     if (!alert.badgeowner_id) return;
     const confirmed = await this.ui.confirm({
@@ -155,6 +172,10 @@ export class DashboardComponent implements OnInit {
     }
   }
 
+  /**
+   * 1-klik verlenging vanuit de verloop-radar: telt 30 dagen op bij de huidige einddatum
+   * (of vanaf nu als de badge al bijna/net verlopen was) en herlaadt direct het dashboard.
+   */
   async quickExtendBadge(item: ExpiringBadge): Promise<void> {
     this.busyActionId.set(`extend-${item.badgeowner_id}`);
     this.errorMessage.set(null);
