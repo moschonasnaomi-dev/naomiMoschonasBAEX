@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   BadgeOwner,
@@ -236,11 +236,24 @@ function toLocalDateTimeInput(iso: string | null | undefined): string {
 
     <!-- MODAL: AANMAKEN / BEWERKEN BADGEOWNER -->
     @if (formModalOpen()) {
-      <div class="modal-backdrop" (click)="closeFormModal()">
+      <div
+        class="modal-backdrop"
+        (click)="closeFormModal()"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="badgeownerFormModalTitle"
+      >
         <div class="modal-card" (click)="$event.stopPropagation()">
           <div class="modal-header">
-            <h2>{{ editingId() ? 'Badgeowner bewerken' : 'Nieuwe badgeowner aanmaken' }}</h2>
-            <button type="button" class="btn btn-secondary btn-sm" (click)="closeFormModal()">
+            <h2 id="badgeownerFormModalTitle">
+              {{ editingId() ? 'Badgeowner bewerken' : 'Nieuwe badgeowner aanmaken' }}
+            </h2>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              (click)="closeFormModal()"
+              aria-label="Modal sluiten"
+            >
               Sluiten
             </button>
           </div>
@@ -419,14 +432,23 @@ function toLocalDateTimeInput(iso: string | null | undefined): string {
 
     <!-- MODAL: SERVERRUIMTES TOEWIJZEN -->
     @if (roomsModalOwner(); as owner) {
-      <div class="modal-backdrop" (click)="roomsModalOwner.set(null)">
+      <div
+        class="modal-backdrop"
+        (click)="roomsModalOwner.set(null)"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="badgeownerRoomsModalTitle"
+      >
         <div class="modal-card" (click)="$event.stopPropagation()">
           <div class="modal-header">
-            <h2>Serverruimtes toewijzen — {{ owner.first_name }} {{ owner.last_name }}</h2>
+            <h2 id="badgeownerRoomsModalTitle">
+              Serverruimtes toewijzen — {{ owner.first_name }} {{ owner.last_name }}
+            </h2>
             <button
               type="button"
               class="btn btn-secondary btn-sm"
               (click)="roomsModalOwner.set(null)"
+              aria-label="Modal sluiten"
             >
               Sluiten
             </button>
@@ -478,14 +500,21 @@ function toLocalDateTimeInput(iso: string | null | undefined): string {
 
     <!-- MODAL: SECURITY READ-ONLY DETAIL -->
     @if (detailModalOwner(); as bo) {
-      <div class="modal-backdrop" (click)="detailModalOwner.set(null)">
+      <div
+        class="modal-backdrop"
+        (click)="detailModalOwner.set(null)"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="badgeownerDetailModalTitle"
+      >
         <div class="modal-card" (click)="$event.stopPropagation()">
           <div class="modal-header">
-            <h2>Badgeowner details (Alleen-lezen)</h2>
+            <h2 id="badgeownerDetailModalTitle">Badgeowner details (Alleen-lezen)</h2>
             <button
               type="button"
               class="btn btn-secondary btn-sm"
               (click)="detailModalOwner.set(null)"
+              aria-label="Modal sluiten"
             >
               Sluiten
             </button>
@@ -660,6 +689,21 @@ export class BadgeownersComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     await this.loadAll();
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    // Laat een actieve globale bevestigingsmodal voorrang krijgen op Escape
+    if (this.ui.confirmDialog()) {
+      return;
+    }
+    if (this.formModalOpen()) {
+      this.closeFormModal();
+    } else if (this.roomsModalOwner()) {
+      this.roomsModalOwner.set(null);
+    } else if (this.detailModalOwner()) {
+      this.detailModalOwner.set(null);
+    }
   }
 
   async loadAll(): Promise<void> {
