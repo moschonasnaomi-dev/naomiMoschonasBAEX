@@ -462,41 +462,96 @@ test('Entry point scanner (POST /api/scanners/verify) controleert alle toegangsr
 });
 
 test('Toegangslogs ondersteunen filters, paginatie en CSV compliance-export', async () => {
-  // Filter op alleen geweigerd + paginatie
-  const deniedPage = await api('/api/scanners/logs?granted=false&limit=5&offset=0', {
+  // Filter op alleen geweigerd + paginatie (pagina 1 & pagina 2 overlappen niet)
+  const deniedPage1 = await api('/api/scanners/logs?granted=false&limit=3&offset=0', {
     token: tokens.security,
   });
-  assert.equal(deniedPage.status, 200);
-  assert.ok(deniedPage.data.total >= 3);
-  assert.equal(deniedPage.data.limit, 5);
-  assert.equal(deniedPage.data.offset, 0);
-  assert.ok(deniedPage.data.logs.length <= 5);
-  assert.ok(deniedPage.data.logs.every((log) => log.granted === false));
+  assert.equal(deniedPage1.status, 200);
+  assert.ok(deniedPage1.data.total >= 6);
+  assert.equal(deniedPage1.data.limit, 3);
+  assert.equal(deniedPage1.data.offset, 0);
+  assert.equal(deniedPage1.data.logs.length, 3);
+  assert.ok(deniedPage1.data.logs.every((log) => log.granted === false));
+  assert.ok(deniedPage1.data.logs.every((log) => log.scanned_at.endsWith('Z')));
 
-  // Zoekfilter op badgecode
-  const searchRes = await api('/api/scanners/logs?search=BDG-CC-1003', {
+  const deniedPage2 = await api('/api/scanners/logs?granted=false&limit=3&offset=3', {
+    token: tokens.security,
+  });
+  assert.equal(deniedPage2.status, 200);
+  assert.equal(deniedPage2.data.total, deniedPage1.data.total);
+  const page1Ids = new Set(deniedPage1.data.logs.map((l) => l.id));
+  assert.ok(deniedPage2.data.logs.every((l) => !page1Ids.has(l.id)));
+
+  // Filter op badge_code (case-insensitive & partial)
+  const badgeFilterRes = await api('/api/scanners/logs?badge_code=bdg-cc-1003', {
+    token: tokens.superadmin,
+  });
+  assert.equal(badgeFilterRes.status, 200);
+  assert.ok(badgeFilterRes.data.logs.length >= 3);
+  assert.ok(badgeFilterRes.data.logs.every((log) => log.badge_code === 'BDG-CC-1003'));
+
+  // Filter op server_room_id
+  const roomsRes = await api('/api/server-rooms', { token: tokens.superadmin });
+  const targetRoom = roomsRes.data.server_rooms.find((r) => r.code === 'AMS1-HA-SR01');
+  const roomLogsRes = await api(`/api/scanners/logs?server_room_id=${targetRoom.id}`, {
+    token: tokens.superadmin,
+  });
+  assert.equal(roomLogsRes.status, 200);
+  assert.ok(roomLogsRes.data.logs.length >= 1);
+  assert.ok(roomLogsRes.data.logs.every((log) => log.server_room_id === targetRoom.id));
+
+  // Filter op datumbereik (from / to)
+  const today = new Date().toISOString().slice(0, 10);
+  const todayLogs = await api(`/api/scanners/logs?from=${today}&to=${today}`, {
+    token: tokens.security,
+  });
+  assert.equal(todayLogs.status, 200);
+  assert.ok(todayLogs.data.total >= 1);
+
+  const futureLogs = await api('/api/scanners/logs?from=2099-01-01&to=2099-12-31', {
+    token: tokens.security,
+  });
+  assert.equal(futureLogs.status, 200);
+  assert.equal(futureLogs.data.total, 0);
+  assert.equal(futureLogs.data.logs.length, 0);
+
+  // Zoekfilter op reden/badge
+  const searchRes = await api('/api/scanners/logs?search=verlopen', {
     token: tokens.superadmin,
   });
   assert.equal(searchRes.status, 200);
   assert.ok(searchRes.data.logs.length >= 1);
-  assert.ok(searchRes.data.logs.every((log) => log.badge_code === 'BDG-CC-1003'));
 
-  // Ongeldige filter geeft 400
-  const invalidFilter = await api('/api/scanners/logs?granted=maybe', {
-    token: tokens.security,
+  // Ongeldige filters geven 400
+  const invalidGranted = await api('/api/scanners/logs?granted=maybe', { token: tokens.security });
+  assert.equal(invalidGranted.status, 400);
+  const invalidRoom = await api('/api/scanners/logs?server_room_id=abc', { token: tokens.security });
+  assert.equal(invalidRoom.status, 400);
+  const invalidFrom = await api('/api/scanners/logs?from=geen-datum', { token: tokens.security });
+  assert.equal(invalidFrom.status, 400);
+  const invalidOffset = await api('/api/scanners/logs?offset=-5', { token: tokens.security });
+  assert.equal(invalidOffset.status, 400);
+
+  // CSV formula-injection beveiliging bij verdachte badge-code
+  const formulaBadge = '=SUM(1+1)';
+  await api('/api/scanners/verify', {
+    method: 'POST',
+    headers: { 'x-scanner-api-key': 'test-scanner-secret' },
+    body: { badge_code: formulaBadge, server_room_code: 'AMS1-HA-SR01' },
   });
-  assert.equal(invalidFilter.status, 400);
 
-  // CSV export voor SECURITY werkt en bevat UTF-8 CSV header
+  // CSV export voor SECURITY werkt, bevat UTF-8 CSV header en neutraliseert formule-injectie
   const csvRes = await fetch(`${baseUrl}/api/scanners/logs/export?granted=false`, {
     headers: { Authorization: `Bearer ${tokens.security}` },
   });
   assert.equal(csvRes.status, 200);
   assert.ok((csvRes.headers.get('content-type') || '').includes('text/csv'));
+  assert.ok((csvRes.headers.get('content-disposition') || '').includes('toegangslogs-'));
   const csvBody = await csvRes.text();
   assert.ok(csvBody.includes('Badge-code'));
   assert.ok(csvBody.includes('GEWEIGERD'));
   assert.ok(!csvBody.includes(',VERLEEND,'));
+  assert.ok(csvBody.includes("'=SUM(1+1)"));
 
   // CLIENT en NOC_ADMIN mogen geen CSV exporteren (403)
   const clientExport = await api('/api/scanners/logs/export', { token: tokens.clientCc });
@@ -505,27 +560,49 @@ test('Toegangslogs ondersteunen filters, paginatie en CSV compliance-export', as
   assert.equal(nocExport.status, 403);
 });
 
-test('Dashboard analytics en plattegrond-endpoints leveren juiste data en tenant-isolatie', async () => {
-  // Analytics beschikbaar voor SUPERADMIN en SECURITY
+test('Dashboard analytics, noodstop/verlenging en plattegrond-endpoints werken met tenant-isolatie', async () => {
+  // Analytics beschikbaar voor zowel SUPERADMIN als SECURITY (read-only)
   const analyticsRes = await api('/api/scanners/analytics', { token: tokens.superadmin });
   assert.equal(analyticsRes.status, 200);
   assert.equal(analyticsRes.data.daily_activity.length, 7);
-  assert.ok(analyticsRes.data.totals.total_scans > 0);
+  assert.equal(
+    analyticsRes.data.totals.granted_scans + analyticsRes.data.totals.denied_scans,
+    analyticsRes.data.totals.total_scans
+  );
   assert.ok(analyticsRes.data.expiring_badges.some((b) => b.badge_code === 'BDG-CC-1002'));
   assert.ok(analyticsRes.data.suspicious_alerts.length >= 1);
   assert.ok(analyticsRes.data.datacenter_occupancy.length >= 2);
 
-  // Geblokkeerd voor CLIENT en NOC_ADMIN
+  const securityAnalytics = await api('/api/scanners/analytics', { token: tokens.security });
+  assert.equal(securityAnalytics.status, 200);
+
+  // Geblokkeerd voor CLIENT, NOC_ADMIN en BADGEOWNER
   const clientAnalytics = await api('/api/scanners/analytics', { token: tokens.clientCc });
   assert.equal(clientAnalytics.status, 403);
   const nocAnalytics = await api('/api/scanners/analytics', { token: tokens.noc });
   assert.equal(nocAnalytics.status, 403);
+  const boAnalytics = await api('/api/scanners/analytics', { token: tokens.badgeowner });
+  assert.equal(boAnalytics.status, 403);
 
-  // Serverruimtes bevatten active_badge_count voor de visuele plattegrond
+  // Verlengen van bijna-verlopen tijdelijke badge (BDG-CC-1002) haalt deze uit de 7-dagen radar
+  const expiringSara = analyticsRes.data.expiring_badges.find((b) => b.badge_code === 'BDG-CC-1002');
+  const extendedIso = new Date(Date.now() + 45 * 86400000).toISOString();
+  const extendRes = await api(`/api/badgeowners/${expiringSara.badgeowner_id}`, {
+    method: 'PUT',
+    token: tokens.superadmin,
+    body: { badge_type: 'TEMPORARY', valid_until: extendedIso },
+  });
+  assert.equal(extendRes.status, 200);
+
+  const afterExtendAnalytics = await api('/api/scanners/analytics', { token: tokens.superadmin });
+  assert.ok(!afterExtendAnalytics.data.expiring_badges.some((b) => b.badge_code === 'BDG-CC-1002'));
+
+  // Serverruimtes bevatten active_badge_count & assigned_badge_count voor de visuele plattegrond
   const ccRooms = await api('/api/server-rooms', { token: tokens.clientCc });
   assert.equal(ccRooms.status, 200);
   const ownRoom = ccRooms.data.server_rooms[0];
   assert.equal(typeof ownRoom.active_badge_count, 'number');
+  assert.equal(typeof ownRoom.assigned_badge_count, 'number');
 
   // CLIENT mag badges voor eigen serverruimte inzien
   const ownBadges = await api(`/api/server-rooms/${ownRoom.id}/badges`, {
@@ -533,14 +610,26 @@ test('Dashboard analytics en plattegrond-endpoints leveren juiste data en tenant
   });
   assert.equal(ownBadges.status, 200);
   assert.ok(Array.isArray(ownBadges.data.badges));
+  assert.ok(ownBadges.data.badges.length >= 1);
 
-  // CLIENT krijgt 403 voor serverruimte van ander bedrijf
+  // CLIENT krijgt 403 voor serverruimte van ander bedrijf; SECURITY & BADGEOWNER krijgen 403
   const fsRooms = await api('/api/server-rooms?company_id=2', { token: tokens.superadmin });
   const otherRoomId = fsRooms.data.server_rooms[0].id;
   const crossBadges = await api(`/api/server-rooms/${otherRoomId}/badges`, {
     token: tokens.clientCc,
   });
   assert.equal(crossBadges.status, 403);
+
+  const secBadges = await api(`/api/server-rooms/${ownRoom.id}/badges`, {
+    token: tokens.security,
+  });
+  assert.equal(secBadges.status, 403);
+
+  // Ongeldig en onbekend serverruimte-ID
+  const badRoomId = await api('/api/server-rooms/abc/badges', { token: tokens.superadmin });
+  assert.equal(badRoomId.status, 400);
+  const missingRoom = await api('/api/server-rooms/99999/badges', { token: tokens.superadmin });
+  assert.equal(missingRoom.status, 404);
 });
 
 test('Backend valideert e-mailformaat en wijst null/niet-tekst voor verplichte velden af', async () => {
