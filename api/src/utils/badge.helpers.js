@@ -23,6 +23,20 @@ export function isValidEmail(value) {
   return typeof value === 'string' && EMAIL_REGEX.test(value.trim());
 }
 
+/**
+ * Valideert een wachtwoord (min. 6 zichtbare tekens, max. 72 UTF-8 bytes i.v.m. bcrypt-limiet).
+ * Retourneert een Nederlandse foutmelding of `null` als het wachtwoord geldig is.
+ */
+export function validatePassword(value, label = 'Wachtwoord') {
+  if (typeof value !== 'string' || value.trim().length < 6) {
+    return `${label} moet minimaal 6 tekens bevatten (niet alleen spaties).`;
+  }
+  if (Buffer.byteLength(value, 'utf8') > 72) {
+    return `${label} mag maximaal 72 bytes bevatten.`;
+  }
+  return null;
+}
+
 /** Trimt een verplichte tekstwaarde; retourneert `null` bij niet-string of lege waarde. */
 export function parseRequiredString(value) {
   if (typeof value !== 'string') {

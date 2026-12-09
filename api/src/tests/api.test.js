@@ -605,6 +605,35 @@ test('Dashboard analytics, noodstop/verlenging en plattegrond-endpoints werken m
   const afterExtendAnalytics = await api('/api/scanners/analytics', { token: tokens.superadmin });
   assert.ok(!afterExtendAnalytics.data.expiring_badges.some((b) => b.badge_code === 'BDG-CC-1002'));
 
+  // PENDING badge (startdatum in toekomst) mag NIET als actieve badge tellen in datacenter_occupancy
+  const dcAmsBefore = afterExtendAnalytics.data.datacenter_occupancy.find(
+    (d) => d.code === 'DC-AMS-01'
+  );
+  const pendingBo = await api('/api/badgeowners', {
+    method: 'POST',
+    token: tokens.superadmin,
+    body: {
+      email: 'pending.analytics@cloudcore.example',
+      password: 'Password123!',
+      first_name: 'Pending',
+      last_name: 'Badge',
+      company_id: 1,
+      badge_type: 'PERMANENT',
+      valid_from: new Date(Date.now() + 7 * 86400000).toISOString(),
+      server_room_ids: [1],
+    },
+  });
+  assert.equal(pendingBo.status, 201);
+  const analyticsWithPending = await api('/api/scanners/analytics', { token: tokens.superadmin });
+  const dcAmsAfter = analyticsWithPending.data.datacenter_occupancy.find(
+    (d) => d.code === 'DC-AMS-01'
+  );
+  assert.equal(dcAmsAfter.active_badges, dcAmsBefore.active_badges);
+  await api(`/api/badgeowners/${pendingBo.data.badgeowner.id}`, {
+    method: 'DELETE',
+    token: tokens.superadmin,
+  });
+
   // Serverruimtes bevatten active_badge_count & assigned_badge_count voor de visuele plattegrond
   const ccRooms = await api('/api/server-rooms', { token: tokens.clientCc });
   assert.equal(ccRooms.status, 200);
@@ -703,6 +732,43 @@ test('Backend valideert e-mailformaat en wijst null/niet-tekst voor verplichte v
   });
   assert.equal(nullCompanyName.status, 400);
 
+  // Ongeldige JSON-body geeft nette Nederlandse 400 i.p.v. ruwe V8-fout
+  const malformedJsonRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{invalid-json',
+  });
+  assert.equal(malformedJsonRes.status, 400);
+  const malformedJsonBody = await malformedJsonRes.json();
+  assert.equal(malformedJsonBody.error, 'Ongeldige JSON in de request body.');
+
+  // Wachtwoord met enkel spaties of > 72 bytes (bcrypt-limiet) wordt geweigerd (400)
+  const spacePasswordRes = await api('/api/users', {
+    method: 'POST',
+    token: tokens.superadmin,
+    body: {
+      email: 'spaces@datacenter.local',
+      password: '      ',
+      role: 'SECURITY',
+      first_name: 'Space',
+      last_name: 'Pass',
+    },
+  });
+  assert.equal(spacePasswordRes.status, 400);
+
+  const tooLongPasswordRes = await api('/api/users', {
+    method: 'POST',
+    token: tokens.superadmin,
+    body: {
+      email: 'toolong@datacenter.local',
+      password: 'A'.repeat(73),
+      role: 'SECURITY',
+      first_name: 'Long',
+      last_name: 'Pass',
+    },
+  });
+  assert.equal(tooLongPasswordRes.status, 400);
+
   // Verifieer dat bestaande profielnaam onaangetast bleef
   const profileAfter = await api('/api/profile', { token: tokens.badgeowner });
   assert.equal(profileAfter.status, 200);
@@ -766,6 +832,17 @@ test('Security hardening: headers, payload-limiet, pre-route SECURITY guard, tim
   });
   assert.equal(blockedRes.status, 429);
   assert.ok(Number(blockedRes.headers.get('retry-after')) > 0);
+
+  // X-Forwarded-For spoofing mag de rate limiter NIET kunnen omzeilen
+  const spoofedRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Forwarded-For': '203.0.113.99',
+    },
+    body: JSON.stringify({ email: bruteEmail, password: 'WrongPassword!' }),
+  });
+  assert.equal(spoofedRes.status, 429);
 
   // Ander account blijft normaal kunnen inloggen
   const otherOk = await api('/api/auth/login', {

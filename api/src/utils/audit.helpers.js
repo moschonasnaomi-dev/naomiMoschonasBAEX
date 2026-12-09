@@ -88,11 +88,12 @@ export function normalizeTimestampToIso(value) {
 }
 
 /**
- * Escapet een CSV-cel volgens RFC-4180 én beschermt tegen CSV Formula Injection (CWE-1236).
+ * Escapet een CSV-cel volgens RFC-4180 én beschermt tegen CSV Formula Injection (CWE-1236),
+ * inclusief waarden met voorloopspaties gevolgd door `=`, `+`, `-` of `@`.
  */
 export function escapeCsvCell(value) {
   const raw = value === null || value === undefined ? '' : String(value);
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const safe = /^[\t\r\n ]*[=+\-@]|^[\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
