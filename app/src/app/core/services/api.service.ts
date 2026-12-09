@@ -92,4 +92,43 @@ export class ApiService {
   delete<T>(endpoint: string): Promise<T> {
     return this.request<T>(endpoint, { method: 'DELETE' });
   }
+
+  async downloadText(endpoint: string): Promise<{ content: string; filename: string | null }> {
+    const requestHeaders: Record<string, string> = {};
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (token) {
+      requestHeaders['Authorization'] = `Bearer ${token}`;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}${endpoint}`, {
+        method: 'GET',
+        headers: requestHeaders,
+      });
+    } catch {
+      throw new ApiError(
+        'Kan geen verbinding maken met de backend API (draait de server op http://localhost:3000?).',
+        0
+      );
+    }
+
+    if (!response.ok) {
+      let errorMessage = `Export mislukt (HTTP ${response.status}).`;
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = (await response.json()) as { error?: unknown };
+        if (data?.error) {
+          errorMessage = String(data.error);
+        }
+      }
+      throw new ApiError(errorMessage, response.status);
+    }
+
+    const disposition = response.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const filename = match ? match[1] : null;
+    const content = await response.text();
+    return { content, filename };
+  }
 }
