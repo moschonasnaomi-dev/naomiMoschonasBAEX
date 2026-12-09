@@ -227,6 +227,7 @@ npm test
 
 ```powershell
 cd app
+npm test
 npm run build
 ```
 
@@ -240,10 +241,11 @@ npx ng generate component component-name
 ```
 
 Bekijk alle beschikbare generators met `npx ng generate --help`. De
-productiebuild wordt opgeslagen in `app/dist/`. Er zijn momenteel geen
-Angular-unit-testbestanden of testtarget in `app/angular.json` geconfigureerd;
-ook een e2e-runner is niet ingesteld. Zie voor algemene Angular CLI-documentatie
-de [Angular CLI-handleiding](https://angular.dev/tools/cli).
+productiebuild wordt opgeslagen in `app/dist/`. De Angular-unit-tests draaien
+via `@angular/build:unit-test` (Vitest + `happy-dom`) en dekken onder andere
+`AuthService`, `ApiService` (inclusief automatische 401-uitlog), `ThemeService`,
+`UiFeedbackService`, `csv.util` en `BadgeownersComponent`. Zie voor algemene
+Angular CLI-documentatie de [Angular CLI-handleiding](https://angular.dev/tools/cli).
 
 ## AI-logboek
 
