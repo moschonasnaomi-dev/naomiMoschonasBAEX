@@ -24,12 +24,12 @@ export const routes: Routes = [
       {
         path: 'dashboard',
         component: DashboardComponent,
-        canActivate: [roleGuard('SUPERADMIN', 'NOC_ADMIN')],
+        canActivate: [roleGuard('SUPERADMIN')],
       },
       {
         path: 'locations',
         component: LocationsComponent,
-        canActivate: [roleGuard('SUPERADMIN', 'NOC_ADMIN', 'CLIENT')],
+        canActivate: [roleGuard('SUPERADMIN', 'CLIENT')],
       },
       {
         path: 'companies',
@@ -49,7 +49,7 @@ export const routes: Routes = [
       {
         path: 'scanner',
         component: ScannerComponent,
-        canActivate: [roleGuard('SUPERADMIN', 'NOC_ADMIN', 'SECURITY')],
+        canActivate: [roleGuard('SUPERADMIN', 'SECURITY')],
       },
       {
         path: 'profile',
