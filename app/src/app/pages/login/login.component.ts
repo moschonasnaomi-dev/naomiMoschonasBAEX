@@ -186,7 +186,7 @@ export class LoginComponent {
   readonly demoAccounts: DemoAccount[] = [
     { label: 'Superadmin', email: 'superadmin@datacenter.local', note: 'Volledige toegang' },
     { label: 'NOC Admin', email: 'noc@datacenter.local', note: 'Clients & badgeowners' },
-    { label: 'Security', email: 'security@datacenter.local', note: 'Read-only & scanner' },
+    { label: 'Security', email: 'security@datacenter.local', note: 'Alleen-lezen (badgeowners)' },
     { label: 'Client (CloudCore)', email: 'client.cloudcore@datacenter.local', note: 'CloudCore NV' },
     { label: 'Client (FinSecure)', email: 'client.finsecure@datacenter.local', note: 'FinSecure BV' },
     { label: 'Badgeowner', email: 'jan.devries@cloudcore.example', note: 'Eigen gegevens' },
