@@ -419,23 +419,15 @@ import { triggerCsvDownload } from '../../core/utils/csv.util';
     }
 
     .verdict-granted {
-      background: linear-gradient(
-        135deg,
-        rgba(190, 233, 232, 0.6) 0%,
-        rgba(190, 233, 232, 0.24) 100%
-      );
-      border-color: #3db2ae;
-      color: #0e4e4d;
+      background: var(--verdict-granted-bg);
+      border-color: var(--verdict-granted-border);
+      color: var(--verdict-granted-text);
     }
 
     .verdict-denied {
-      background: linear-gradient(
-        135deg,
-        rgba(250, 212, 216, 0.75) 0%,
-        rgba(250, 212, 216, 0.32) 100%
-      );
-      border-color: var(--hot-rose);
-      color: #7c0b4d;
+      background: var(--verdict-denied-bg);
+      border-color: var(--verdict-denied-border);
+      color: var(--verdict-denied-text);
     }
 
     .verdict-header {
@@ -456,8 +448,8 @@ import { triggerCsvDownload } from '../../core/utils/csv.util';
     .verdict-code {
       padding: 0.2rem 0.6rem;
       border-radius: 7px;
-      background: rgba(46, 41, 78, 0.1);
-      color: var(--space-indigo);
+      background: var(--badge-info-bg);
+      color: var(--badge-info-text);
       font-weight: 700;
     }
 
@@ -523,7 +515,7 @@ import { triggerCsvDownload } from '../../core/utils/csv.util';
     .page-indicator {
       font-size: 0.84rem;
       font-weight: 600;
-      color: var(--space-indigo);
+      color: var(--text-strong);
       padding: 0 0.35rem;
     }
   `,

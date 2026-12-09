@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ApiError } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
+import { ThemeService } from '../../core/services/theme.service';
 
 interface DemoAccount {
   label: string;
@@ -15,6 +16,14 @@ interface DemoAccount {
   imports: [FormsModule],
   template: `
     <div class="login-page">
+      <button
+        type="button"
+        class="login-theme-btn"
+        (click)="theme.toggle()"
+        [attr.aria-pressed]="theme.isDark()"
+      >
+        {{ theme.isDark() ? '☾ Dark mode' : '☀ Light mode' }}
+      </button>
       <div class="login-card">
         <div class="login-header">
           <div class="logo-box">DC</div>
@@ -83,6 +92,7 @@ interface DemoAccount {
   `,
   styles: `
     .login-page {
+      position: relative;
       min-height: 100vh;
       display: flex;
       align-items: center;
@@ -95,17 +105,40 @@ interface DemoAccount {
         linear-gradient(135deg, var(--space-indigo) 0%, #3a3261 52%, #59255e 100%);
     }
 
+    .login-theme-btn {
+      position: absolute;
+      top: 1.15rem;
+      right: 1.25rem;
+      padding: 0.45rem 0.85rem;
+      border-radius: 999px;
+      border: 1px solid rgba(190, 233, 232, 0.35);
+      background: rgba(22, 19, 41, 0.55);
+      backdrop-filter: blur(8px);
+      color: var(--frozen-water);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease;
+    }
+
+    .login-theme-btn:hover {
+      background: rgba(198, 15, 123, 0.35);
+      border-color: var(--petal-frost);
+      color: #ffffff;
+    }
+
     .login-card {
       position: relative;
       overflow: hidden;
-      background: rgba(255, 255, 255, 0.97);
+      background: var(--card-bg);
       backdrop-filter: blur(12px);
-      border: 1px solid rgba(250, 212, 216, 0.45);
+      border: 1px solid var(--border-strong);
       border-radius: 16px;
       padding: 2.15rem 2rem 2rem;
       width: 100%;
       max-width: 480px;
-      box-shadow: 0 28px 60px rgba(46, 41, 78, 0.42);
+      box-shadow: 0 28px 60px rgba(10, 8, 24, 0.45);
     }
 
     .login-card::before {
@@ -141,7 +174,7 @@ interface DemoAccount {
     .login-header h1 {
       font-size: 1.45rem;
       font-weight: 800;
-      color: var(--space-indigo);
+      color: var(--text-strong);
       margin-bottom: 0.25rem;
     }
 
@@ -188,14 +221,14 @@ interface DemoAccount {
 
     .demo-btn:hover {
       border-color: var(--hot-rose);
-      background: rgba(250, 212, 216, 0.42);
+      background: var(--tabs-hover-bg);
       transform: translateY(-1px);
     }
 
     .demo-label {
       font-size: 0.84rem;
       font-weight: 700;
-      color: var(--space-indigo);
+      color: var(--text-strong);
     }
 
     .demo-note {
@@ -207,6 +240,7 @@ interface DemoAccount {
 export class LoginComponent {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  readonly theme = inject(ThemeService);
 
   readonly email = signal('');
   readonly password = signal('');
