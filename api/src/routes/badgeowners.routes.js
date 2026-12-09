@@ -4,6 +4,9 @@ import { getDb } from '../db/database.js';
 import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js';
 import {
   parsePositiveInt,
+  isValidEmail,
+  parseRequiredString,
+  parseOptionalString,
   isValidIsoDate,
   normalizeIsoDate,
   generateBadgeCode,
@@ -105,9 +108,26 @@ router.post(
         server_room_ids = [],
       } = req.body ?? {};
 
-      if (!email?.trim() || !password || !first_name?.trim() || !last_name?.trim()) {
+      const resolvedEmail = parseRequiredString(email)?.toLowerCase() ?? null;
+      const resolvedFirstName = parseRequiredString(first_name);
+      const resolvedLastName = parseRequiredString(last_name);
+      const parsedPhone = parseOptionalString(phone);
+
+      if (!resolvedEmail || !password || !resolvedFirstName || !resolvedLastName) {
         return res.status(400).json({
           error: 'Velden email, password, first_name en last_name zijn verplicht.',
+        });
+      }
+
+      if (!isValidEmail(resolvedEmail)) {
+        return res.status(400).json({
+          error: 'Ongeldig e-mailadres.',
+        });
+      }
+
+      if (!parsedPhone.valid) {
+        return res.status(400).json({
+          error: 'Veld phone moet een geldige tekst zijn.',
         });
       }
 
@@ -200,11 +220,11 @@ router.post(
             VALUES (?, ?, 'BADGEOWNER', ?, ?, ?, ?, 1)
           `)
           .run(
-            email.trim().toLowerCase(),
+            resolvedEmail,
             passwordHash,
-            first_name.trim(),
-            last_name.trim(),
-            phone ? String(phone).trim() : null,
+            resolvedFirstName,
+            resolvedLastName,
+            parsedPhone.value,
             resolvedCompanyId
           );
 
@@ -301,22 +321,24 @@ router.put(
 
       const email =
         req.body?.email !== undefined
-          ? String(req.body.email).trim().toLowerCase()
+          ? (parseRequiredString(req.body.email)?.toLowerCase() ?? null)
           : existingUser.email;
       const firstName =
         req.body?.first_name !== undefined
-          ? String(req.body.first_name).trim()
+          ? parseRequiredString(req.body.first_name)
           : existingUser.first_name;
       const lastName =
         req.body?.last_name !== undefined
-          ? String(req.body.last_name).trim()
+          ? parseRequiredString(req.body.last_name)
           : existingUser.last_name;
-      const phone =
-        req.body?.phone !== undefined
-          ? req.body.phone
-            ? String(req.body.phone).trim()
-            : null
-          : existingUser.phone;
+      let phone = existingUser.phone;
+      if (req.body?.phone !== undefined) {
+        const parsedPhone = parseOptionalString(req.body.phone);
+        if (!parsedPhone.valid) {
+          return res.status(400).json({ error: 'Veld phone moet een geldige tekst zijn.' });
+        }
+        phone = parsedPhone.value;
+      }
       const isActive =
         req.body?.is_active !== undefined
           ? req.body.is_active === true || req.body.is_active === 1
@@ -327,6 +349,11 @@ router.put(
       if (!email || !firstName || !lastName) {
         return res.status(400).json({
           error: 'Velden email, first_name en last_name mogen niet leeg zijn.',
+        });
+      }
+      if (!isValidEmail(email)) {
+        return res.status(400).json({
+          error: 'Ongeldig e-mailadres.',
         });
       }
 
@@ -342,15 +369,15 @@ router.put(
 
       const badgeCode =
         req.body?.badge_code !== undefined
-          ? String(req.body.badge_code).trim().toUpperCase()
+          ? (parseRequiredString(req.body.badge_code)?.toUpperCase() ?? null)
           : existingBadge.badge_code;
       const badgeType =
         req.body?.badge_type !== undefined
-          ? String(req.body.badge_type).trim().toUpperCase()
+          ? (parseRequiredString(req.body.badge_type)?.toUpperCase() ?? '')
           : existingBadge.badge_type;
       const badgeStatus =
         req.body?.status !== undefined
-          ? String(req.body.status).trim().toUpperCase()
+          ? (parseRequiredString(req.body.status)?.toUpperCase() ?? '')
           : existingBadge.status;
 
       if (!badgeCode) {
