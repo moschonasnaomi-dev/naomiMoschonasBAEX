@@ -49,7 +49,7 @@ export const routes: Routes = [
       {
         path: 'scanner',
         component: ScannerComponent,
-        canActivate: [roleGuard('SUPERADMIN', 'SECURITY')],
+        canActivate: [roleGuard('SUPERADMIN')],
       },
       {
         path: 'profile',
