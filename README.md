@@ -41,22 +41,30 @@ npm start
 ```
 
 Open vervolgens `http://localhost:4200`. De frontend verstuurt API-verzoeken
-standaard naar `http://localhost:3000/api`.
+standaard naar `http://localhost:3000/api` via native `fetch()` met
+`async/await` en gebruikt Angular Signals voor state management (geen RxJS in
+de applicatiecode; `rxjs` staat uitsluitend in `app/package.json` omdat
+`@angular/core`, `@angular/common`, `@angular/forms` en `@angular/router` dit
+intern als peer dependency vereisen).
 
 ### Seed-loginaccounts
 
-Alle onderstaande seed-accounts gebruiken uitsluitend voor lokale ontwikkeling
-het wachtwoord `Password123!`.
+Alle onderstaande seed-accounts worden aangemaakt door `api/src/db/seed.js` en
+gebruiken uitsluitend voor lokale ontwikkeling het wachtwoord `Password123!`.
 
-| Rol | E-mailadres | Wachtwoord |
-|---|---|---|
-| Superadmin | `superadmin@datacenter.local` | `Password123!` |
-| Client (CloudCore NV) | `client.cloudcore@datacenter.local` | `Password123!` |
-| Client (FinSecure BV) | `client.finsecure@datacenter.local` | `Password123!` |
+| Rol | E-mailadres | Wachtwoord | Opmerking |
+|---|---|---|---|
+| Superadmin | `superadmin@datacenter.local` | `Password123!` | Volledige toegang (God mode) |
+| NOC Admin | `noc@datacenter.local` | `Password123!` | Beheer van clients en badgeowners |
+| Security | `security@datacenter.local` | `Password123!` | Strikt read-only (badgeowners & logs) |
+| Client (CloudCore NV) | `client.cloudcore@datacenter.local` | `Password123!` | Beheer badgeowners van CloudCore NV |
+| Client (FinSecure BV) | `client.finsecure@datacenter.local` | `Password123!` | Beheer badgeowners van FinSecure BV |
+| Badgeowner (Actief, langdurig) | `jan.devries@cloudcore.example` | `Password123!` | Badge `BDG-CC-1001` (enkel eigen profiel aanpassen) |
 
-De seed bevat ook NOC-admin-, security- en badgeowner-accounts. De accounts
-worden aangemaakt door `api/src/db/seed.js`; wijzig of gebruik de
-ontwikkelwachtwoorden niet voor productie.
+De seed bevat daarnaast extra testbadges voor de entry point scanner
+(`BDG-CC-1002` tijdelijk actief, `BDG-CC-1003` tijdelijk verlopen,
+`BDG-FS-2001` actief en `BDG-FS-2002` ingetrokken/`REVOKED`). Wijzig of
+gebruik de ontwikkelwachtwoorden niet voor productie.
 
 ### Configuratie
 
@@ -127,8 +135,9 @@ Alle hal-routes zijn alleen beschikbaar voor `SUPERADMIN`.
 
 ### Serverruimtes
 
-`SUPERADMIN` en `NOC_ADMIN` mogen serverruimtes beheren/lezen. `CLIENT` kan
-alleen serverruimtes van het eigen bedrijf lezen.
+`SUPERADMIN` mag serverruimtes beheren en lezen. `NOC_ADMIN` mag serverruimtes
+alleen lezen (voor toewijzing aan badgeowners). `CLIENT` kan alleen
+serverruimtes van het eigen bedrijf lezen.
 
 | Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
 |---|---|---:|---|
@@ -176,7 +185,7 @@ beheren/verwijderen. Een badgeowner wordt aangemaakt via
 |---|---|---:|---|
 | `GET /badgeowners` | Optionele queryparameters `company_id`, `search`, `status` | `200` | `400` ongeldige `company_id`; `403` rol niet toegestaan |
 | `GET /badgeowners/:id` | Padparameter `id` | `200` | `400` ongeldig ID; `403` client vraagt badgeowner van ander bedrijf op; `404` niet gevonden |
-| `POST /badgeowners` | `email`, `password`, `first_name`, `last_name` (verplicht); `phone`, `company_id`, `badge_code`, `badge_type`, `status`, `valid_from`, `valid_until`, `server_room_ids` (optioneel) | `201` | `400` ongeldige/ontbrekende velden; `403` onvoldoende rechten/bedrijfsgrens; `404` bedrijf of serverruimte niet gevonden; `409` conflict |
+| `POST /badgeowners` | `email`, `password`, `first_name`, `last_name` (verplicht); `company_id` (verplicht voor `SUPERADMIN`/`NOC_ADMIN`, automatisch voor `CLIENT`); `valid_until` (verplicht bij `badge_type: "TEMPORARY"`); `phone`, `badge_code`, `badge_type`, `status`, `valid_from`, `server_room_ids` (optioneel) | `201` | `400` ongeldige/ontbrekende velden; `403` onvoldoende rechten/bedrijfsgrens; `404` bedrijf of serverruimte niet gevonden; `409` conflict |
 | `PUT /badgeowners/:id` | Optioneel: `email`, `password`, `first_name`, `last_name`, `phone`, `company_id`, `is_active`, `badge_code`, `badge_type`, `status`, `valid_from`, `valid_until`, `server_room_ids` | `200` | `400` ongeldige velden; `403` onvoldoende rechten/bedrijfsgrens; `404` badgeowner, badge, bedrijf of serverruimte niet gevonden; `409` conflict |
 | `PUT /badgeowners/:id/server-rooms` | `server_room_ids` (array met serverruimte-IDs) | `200` | `400` ongeldig ID/array; `403` onvoldoende rechten/bedrijfsgrens; `404` badgeowner, badge of serverruimte niet gevonden |
 | `DELETE /badgeowners/:id` | Padparameter `id`; geen body | `200` | `400` ongeldig ID; `403` onvoldoende rechten/bedrijfsgrens; `404` niet gevonden; `409` afhankelijke gegevens |
@@ -239,16 +248,8 @@ npm run build
    seedaccounts, endpointtabel en AI-logboek — gebruikt als opdracht voor deze
    documentatie.
 
-### Aanvullende verbeteringen en aanpassingen
+### Eigen verbeteringen en aanpassingen op AI-code
 
-1. Autorisatiewijzigingen zijn aangevuld met API-regressietests, waaronder een
-   test voor `PATCH` dat anders op een algemene `404` zou uitkomen. Dit helpt
-   voorkomen dat read-only-rechten bij latere routewijzigingen onbedoeld
-   verslappen.
-2. De scanner-API-key voor fysieke apparaten is behouden, terwijl
-   gebruikersrollen voor scannerverificatie zijn beperkt. Zo wordt de
-   gebruikersautorisatie aangescherpt zonder de bestaande apparaat-authenticatie
-   te verwijderen.
-3. De seedinstructies waarschuwen expliciet dat seeden de bestaande
-   ontwikkeldata reset. Dit voorkomt dat de database per ongeluk opnieuw wordt
-   opgebouwd wanneer gegevens bewaard moeten blijven.
+1. **Strikte `403` read-only afhandeling voor `SECURITY` (`api/src/app.js`, `api/src/routes/profile.routes.js`, `api/src/routes/scanners.routes.js`):** De eerste AI-implementatie liet `SECURITY` nog `POST /api/scanners/verify` en `PUT /api/profile` uitvoeren en gaf `404` op `PATCH`-requests. Ik heb een centrale middleware in `api/src/app.js` toegevoegd die alle muterende HTTP-methoden (`POST`/`PUT`/`PATCH`/`DELETE`) voor `SECURITY` hard blokkeert met `403`, en regressietests in `api/src/tests/api.test.js` toegevoegd zodat dit bij latere wijzigingen gegarandeerd blijft werken.
+2. **Aanscherpen van `NOC_ADMIN` rechten en oplossen van de login redirect-loop (`api/src/routes/locations.routes.js`, `app/src/app/app.routes.ts`, `app/src/app/core/services/auth.service.ts`):** Na het beperken van `/dashboard` tot `SUPERADMIN` stuurde de gegenereerde `getDefaultRoute()` een ingelogde `NOC_ADMIN` nog steeds naar `/dashboard`, wat een oneindige redirect-loop veroorzaakte. Ik heb de standaardroute voor `NOC_ADMIN` aangepast naar `/badgeowners` en verouderde UI-teksten in `login.component.ts` en `locations.component.ts` opgeschoond.
+3. **Behoud van fysieke scanner-API-key naast strengere gebruikersrollen (`api/src/routes/scanners.routes.js`):** Bij het aanscherpen van de rollen op `POST /api/scanners/verify` heb ik bewust de aparte `x-scanner-api-key` authenticatie voor fysieke entry point scanners behouden, zodat deurscanners zonder gebruikersaccount blijven werken terwijl gebruikersrollen strikt beperkt blijven.
