@@ -6,15 +6,130 @@ import {
   authenticateScannerOrRoles,
   ROLES,
 } from '../middleware/auth.js';
-import { parsePositiveInt, computeEffectiveBadgeStatus } from '../utils/badge.helpers.js';
+import {
+  parsePositiveInt,
+  isValidIsoDate,
+  computeEffectiveBadgeStatus,
+} from '../utils/badge.helpers.js';
 
 const router = express.Router();
 
+function normalizeTimestampToIso(value) {
+  if (!value || typeof value !== 'string') return value;
+  // SQLite datetime('now') retourneert 'YYYY-MM-DD HH:MM:SS' in UTC zonder 'T'/'Z'
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) {
+    return `${value.replace(' ', 'T')}.000Z`;
+  }
+  return value;
+}
+
+function escapeCsvCell(value) {
+  const raw = value === null || value === undefined ? '' : String(value);
+  // Voorkom CSV formula-injection in Excel (=, +, -, @, tab, CR)
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+function parseNonNegativeInt(value) {
+  const num = Number(value);
+  return Number.isInteger(num) && num >= 0 ? num : null;
+}
+
+function parseLogFilters(query) {
+  const conditions = [];
+  const params = [];
+
+  if (query.granted !== undefined && query.granted !== '') {
+    const raw = String(query.granted).trim().toLowerCase();
+    if (raw === 'true' || raw === '1') {
+      conditions.push('al.granted = 1');
+    } else if (raw === 'false' || raw === '0') {
+      conditions.push('al.granted = 0');
+    } else {
+      return { error: 'Ongeldige granted filter. Gebruik true of false.' };
+    }
+  }
+
+  if (query.server_room_id !== undefined && query.server_room_id !== '') {
+    const roomId = parsePositiveInt(query.server_room_id);
+    if (!roomId) {
+      return { error: 'Ongeldige server_room_id parameter.' };
+    }
+    conditions.push('al.server_room_id = ?');
+    params.push(roomId);
+  }
+
+  if (typeof query.badge_code === 'string' && query.badge_code.trim() !== '') {
+    conditions.push('UPPER(al.badge_code) LIKE ?');
+    params.push(`%${query.badge_code.trim().toUpperCase()}%`);
+  }
+
+  if (typeof query.search === 'string' && query.search.trim() !== '') {
+    const term = `%${query.search.trim().toLowerCase()}%`;
+    conditions.push(`(
+      LOWER(al.badge_code) LIKE ?
+      OR LOWER(al.reason) LIKE ?
+      OR LOWER(COALESCE(sr.code, '')) LIKE ?
+      OR LOWER(COALESCE(sr.name, '')) LIKE ?
+      OR LOWER(COALESCE(u.first_name || ' ' || u.last_name, '')) LIKE ?
+      OR LOWER(COALESCE(c.name, '')) LIKE ?
+    )`);
+    params.push(term, term, term, term, term, term);
+  }
+
+  if (query.from !== undefined && query.from !== '') {
+    if (!isValidIsoDate(query.from)) {
+      return { error: 'Ongeldige from datumparameter.' };
+    }
+    const fromIso = new Date(Date.parse(query.from)).toISOString();
+    conditions.push('datetime(al.scanned_at) >= datetime(?)');
+    params.push(fromIso);
+  }
+
+  if (query.to !== undefined && query.to !== '') {
+    if (!isValidIsoDate(query.to)) {
+      return { error: 'Ongeldige to datumparameter.' };
+    }
+    const rawTo = String(query.to).trim();
+    const toDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTo)
+      ? new Date(`${rawTo}T23:59:59.999Z`)
+      : new Date(Date.parse(rawTo));
+    conditions.push('datetime(al.scanned_at) <= datetime(?)');
+    params.push(toDate.toISOString());
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  return { whereClause, params };
+}
+
+const LOGS_FROM_JOIN = `
+  FROM access_logs al
+  LEFT JOIN server_rooms sr ON sr.id = al.server_room_id
+  LEFT JOIN halls h ON h.id = sr.hall_id
+  LEFT JOIN datacenters d ON d.id = h.datacenter_id
+  LEFT JOIN badges b ON b.id = al.badge_id
+  LEFT JOIN users u ON u.id = b.user_id
+  LEFT JOIN companies c ON c.id = u.company_id
+`;
+
+const LOGS_SELECT_COLUMNS = `
+  SELECT al.id, al.badge_code, al.badge_id, al.server_room_id,
+         al.granted, al.reason, al.scanned_at,
+         sr.code AS server_room_code, sr.name AS server_room_name,
+         h.code AS hall_code, h.name AS hall_name,
+         d.code AS datacenter_code, d.name AS datacenter_name,
+         u.first_name AS owner_first_name, u.last_name AS owner_last_name,
+         c.name AS company_name
+`;
+
 function logAccessAttempt(db, { badgeCode, badgeId = null, serverRoomId = null, granted, reason }) {
   db.prepare(`
-    INSERT INTO access_logs (badge_code, badge_id, server_room_id, granted, reason)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(badgeCode, badgeId, serverRoomId, granted ? 1 : 0, reason);
+    INSERT INTO access_logs (badge_code, badge_id, server_room_id, granted, reason, scanned_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(badgeCode, badgeId, serverRoomId, granted ? 1 : 0, reason, new Date().toISOString());
 }
 
 // POST /api/scanners/verify
@@ -229,44 +344,372 @@ router.post(
 );
 
 // GET /api/scanners/logs
-// Recente toegangslogs voor SUPERADMIN en SECURITY (read-only)
+// Recente toegangslogs met filters en paginatie voor SUPERADMIN en SECURITY (read-only)
 router.get(
   '/logs',
   authenticateToken,
   authorizeRoles(ROLES.SUPERADMIN, ROLES.SECURITY),
   (req, res, next) => {
     try {
-      const requestedLimit = parsePositiveInt(req.query.limit);
-      const limit = requestedLimit ? Math.min(requestedLimit, 200) : 50;
+      const requestedLimit =
+        req.query.limit !== undefined && req.query.limit !== ''
+          ? parsePositiveInt(req.query.limit)
+          : 50;
+      if (!requestedLimit) {
+        return res.status(400).json({ error: 'Ongeldige limit parameter.' });
+      }
+      const limit = Math.min(requestedLimit, 200);
 
+      const offset =
+        req.query.offset !== undefined && req.query.offset !== ''
+          ? parseNonNegativeInt(req.query.offset)
+          : 0;
+      if (offset === null) {
+        return res.status(400).json({ error: 'Ongeldige offset parameter.' });
+      }
+
+      const filterResult = parseLogFilters(req.query);
+      if (filterResult.error) {
+        return res.status(400).json({ error: filterResult.error });
+      }
+
+      const { whereClause, params } = filterResult;
       const db = getDb();
+
+      const countRow = db
+        .prepare(`SELECT COUNT(*) AS total ${LOGS_FROM_JOIN} ${whereClause}`)
+        .get(...params);
+      const total = Number(countRow?.total ?? 0);
+
       const rows = db
         .prepare(`
-          SELECT al.id, al.badge_code, al.badge_id, al.server_room_id,
-                 al.granted, al.reason, al.scanned_at,
-                 sr.code AS server_room_code, sr.name AS server_room_name,
-                 h.code AS hall_code, h.name AS hall_name,
-                 d.code AS datacenter_code, d.name AS datacenter_name,
-                 u.first_name AS owner_first_name, u.last_name AS owner_last_name,
-                 c.name AS company_name
-          FROM access_logs al
-          LEFT JOIN server_rooms sr ON sr.id = al.server_room_id
-          LEFT JOIN halls h ON h.id = sr.hall_id
-          LEFT JOIN datacenters d ON d.id = h.datacenter_id
-          LEFT JOIN badges b ON b.id = al.badge_id
-          LEFT JOIN users u ON u.id = b.user_id
-          LEFT JOIN companies c ON c.id = u.company_id
-          ORDER BY al.id DESC
-          LIMIT ?
+          ${LOGS_SELECT_COLUMNS}
+          ${LOGS_FROM_JOIN}
+          ${whereClause}
+          ORDER BY datetime(al.scanned_at) DESC, al.id DESC
+          LIMIT ? OFFSET ?
         `)
-        .all(limit);
+        .all(...params, limit, offset);
 
       const logs = rows.map((row) => ({
         ...row,
         granted: row.granted === 1,
+        scanned_at: normalizeTimestampToIso(row.scanned_at),
       }));
 
-      return res.json({ logs });
+      return res.json({ logs, total, limit, offset });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// GET /api/scanners/logs/export
+// Compliance CSV-export van gefilterde toegangslogs voor SUPERADMIN en SECURITY
+router.get(
+  '/logs/export',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.SECURITY),
+  (req, res, next) => {
+    try {
+      const filterResult = parseLogFilters(req.query);
+      if (filterResult.error) {
+        return res.status(400).json({ error: filterResult.error });
+      }
+
+      const { whereClause, params } = filterResult;
+      const db = getDb();
+
+      const rows = db
+        .prepare(`
+          ${LOGS_SELECT_COLUMNS}
+          ${LOGS_FROM_JOIN}
+          ${whereClause}
+          ORDER BY datetime(al.scanned_at) DESC, al.id DESC
+          LIMIT 5000
+        `)
+        .all(...params);
+
+      const headers = [
+        'Log ID',
+        'Tijdstip (UTC)',
+        'Badge-code',
+        'Badgeowner',
+        'Bedrijf',
+        'Datacenter',
+        'Zaal',
+        'Serverruimte-code',
+        'Serverruimte',
+        'Resultaat',
+        'Reden',
+      ];
+
+      const lines = [headers.map(escapeCsvCell).join(',')];
+
+      for (const row of rows) {
+        const ownerName = row.owner_first_name
+          ? `${row.owner_first_name} ${row.owner_last_name}`.trim()
+          : 'Onbekend';
+        lines.push(
+          [
+            row.id,
+            normalizeTimestampToIso(row.scanned_at),
+            row.badge_code,
+            ownerName,
+            row.company_name ?? '',
+            row.datacenter_code ? `${row.datacenter_code} (${row.datacenter_name})` : '',
+            row.hall_name ?? '',
+            row.server_room_code ?? '',
+            row.server_room_name ?? '',
+            row.granted === 1 ? 'VERLEEND' : 'GEWEIGERD',
+            row.reason,
+          ]
+            .map(escapeCsvCell)
+            .join(',')
+        );
+      }
+
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="toegangslogs-${dateStamp}.csv"`
+      );
+      return res.send(`\uFEFF${lines.join('\r\n')}`);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// GET /api/scanners/analytics
+// Dashboard-analytics, verloop-radar, verdachte activiteit en datacenter-bezetting
+router.get(
+  '/analytics',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.SECURITY),
+  (_req, res, next) => {
+    try {
+      const db = getDb();
+      const now = new Date();
+      const nowMs = now.getTime();
+      const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+      const last24hIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
+
+      // 1. Totaalstatistieken
+      const totalsRow = db
+        .prepare(`
+          SELECT COUNT(*) AS total_scans,
+                 SUM(CASE WHEN granted = 1 THEN 1 ELSE 0 END) AS granted_scans,
+                 SUM(CASE WHEN granted = 0 THEN 1 ELSE 0 END) AS denied_scans
+          FROM access_logs
+        `)
+        .get();
+
+      const totalScans = Number(totalsRow?.total_scans ?? 0);
+      const grantedScans = Number(totalsRow?.granted_scans ?? 0);
+      const deniedScans = Number(totalsRow?.denied_scans ?? 0);
+      const grantRate = totalScans > 0 ? Math.round((grantedScans / totalScans) * 100) : 0;
+
+      // 2. Activiteit per dag (laatste 7 dagen)
+      const sevenDaysAgoDate = new Date(nowMs - 6 * 24 * 60 * 60 * 1000);
+      sevenDaysAgoDate.setUTCHours(0, 0, 0, 0);
+
+      const dailyRows = db
+        .prepare(`
+          SELECT substr(datetime(scanned_at), 1, 10) AS day,
+                 SUM(CASE WHEN granted = 1 THEN 1 ELSE 0 END) AS granted,
+                 SUM(CASE WHEN granted = 0 THEN 1 ELSE 0 END) AS denied
+          FROM access_logs
+          WHERE datetime(scanned_at) >= datetime(?)
+          GROUP BY day
+          ORDER BY day ASC
+        `)
+        .all(sevenDaysAgoDate.toISOString());
+
+      const dailyMap = new Map(
+        dailyRows.map((r) => [
+          r.day,
+          { granted: Number(r.granted ?? 0), denied: Number(r.denied ?? 0) },
+        ])
+      );
+
+      const dailyActivity = [];
+      for (let offset = 6; offset >= 0; offset -= 1) {
+        const d = new Date(nowMs - offset * 24 * 60 * 60 * 1000);
+        const key = d.toISOString().slice(0, 10);
+        const entry = dailyMap.get(key) ?? { granted: 0, denied: 0 };
+        const dayPart = key.slice(8, 10);
+        const monthPart = key.slice(5, 7);
+        dailyActivity.push({
+          date: key,
+          label: `${dayPart}-${monthPart}`,
+          granted: entry.granted,
+          denied: entry.denied,
+          total: entry.granted + entry.denied,
+        });
+      }
+
+      // 3. Top weigeringsredenen
+      const topDenialReasons = db
+        .prepare(`
+          SELECT reason, COUNT(*) AS count
+          FROM access_logs
+          WHERE granted = 0
+          GROUP BY reason
+          ORDER BY count DESC, reason ASC
+          LIMIT 6
+        `)
+        .all()
+        .map((r) => ({ reason: r.reason, count: Number(r.count) }));
+
+      // 4. Verdachte activiteit: badges met >= 3 geweigerde pogingen in de laatste 24 uur
+      const suspiciousRows = db
+        .prepare(`
+          SELECT al.badge_code,
+                 COUNT(*) AS denied_count,
+                 MAX(al.id) AS latest_log_id
+          FROM access_logs al
+          WHERE al.granted = 0
+            AND datetime(al.scanned_at) >= datetime(?)
+          GROUP BY UPPER(al.badge_code)
+          HAVING COUNT(*) >= 3
+          ORDER BY denied_count DESC, latest_log_id DESC
+        `)
+        .all(last24hIso);
+
+      const suspiciousAlerts = suspiciousRows.map((row) => {
+        const latestLog = db
+          .prepare(`
+            SELECT al.scanned_at, al.reason, sr.code AS room_code, sr.name AS room_name
+            FROM access_logs al
+            LEFT JOIN server_rooms sr ON sr.id = al.server_room_id
+            WHERE al.id = ?
+          `)
+          .get(row.latest_log_id);
+
+        const badgeRow = db
+          .prepare(`
+            SELECT b.id AS badge_id, b.badge_type, b.status, b.valid_from, b.valid_until,
+                   u.id AS user_id, u.first_name, u.last_name, u.is_active,
+                   c.name AS company_name
+            FROM badges b
+            INNER JOIN users u ON u.id = b.user_id
+            LEFT JOIN companies c ON c.id = u.company_id
+            WHERE UPPER(b.badge_code) = UPPER(?)
+          `)
+          .get(row.badge_code);
+
+        const effective = badgeRow ? computeEffectiveBadgeStatus(badgeRow, now) : null;
+
+        return {
+          badge_code: row.badge_code,
+          denied_count: Number(row.denied_count),
+          last_attempt_at: normalizeTimestampToIso(latestLog?.scanned_at ?? null),
+          last_reason: latestLog?.reason ?? 'Geweigerd',
+          last_room_code: latestLog?.room_code ?? null,
+          badge_id: badgeRow?.badge_id ?? null,
+          badgeowner_id: badgeRow?.user_id ?? null,
+          owner_name: badgeRow ? `${badgeRow.first_name} ${badgeRow.last_name}` : null,
+          company_name: badgeRow?.company_name ?? null,
+          badge_status: badgeRow?.status ?? null,
+          effective_status: effective?.effective_status ?? null,
+          can_revoke: Boolean(badgeRow && badgeRow.status !== 'REVOKED'),
+        };
+      });
+
+      // 5. Verloop-radar: tijdelijke actieve badges die binnen 7 dagen verlopen
+      const tempBadges = db
+        .prepare(`
+          SELECT b.id AS badge_id, b.badge_code, b.badge_type, b.status, b.valid_from, b.valid_until,
+                 u.id AS badgeowner_id, u.first_name, u.last_name, u.email, u.is_active,
+                 c.name AS company_name
+          FROM badges b
+          INNER JOIN users u ON u.id = b.user_id
+          LEFT JOIN companies c ON c.id = u.company_id
+          WHERE b.badge_type = 'TEMPORARY'
+            AND b.status = 'ACTIVE'
+            AND u.is_active = 1
+            AND b.valid_until IS NOT NULL
+          ORDER BY datetime(b.valid_until) ASC
+        `)
+        .all();
+
+      const expiringBadges = tempBadges
+        .map((b) => {
+          const untilMs = Date.parse(b.valid_until);
+          if (Number.isNaN(untilMs)) return null;
+          const diffMs = untilMs - nowMs;
+          if (diffMs <= 0 || diffMs > sevenDaysMs) return null;
+          return {
+            badgeowner_id: b.badgeowner_id,
+            first_name: b.first_name,
+            last_name: b.last_name,
+            email: b.email,
+            company_name: b.company_name,
+            badge_id: b.badge_id,
+            badge_code: b.badge_code,
+            valid_until: b.valid_until,
+            hours_remaining: Math.max(1, Math.ceil(diffMs / (60 * 60 * 1000))),
+            days_remaining: Math.max(1, Math.ceil(diffMs / (24 * 60 * 60 * 1000))),
+          };
+        })
+        .filter(Boolean);
+
+      // 6. Bezetting per datacenter
+      const dcRows = db
+        .prepare(`
+          SELECT d.id, d.code, d.name, d.city,
+                 COUNT(DISTINCT sr.id) AS total_rooms,
+                 COUNT(DISTINCT CASE WHEN sr.company_id IS NOT NULL THEN sr.id END) AS assigned_rooms,
+                 COUNT(DISTINCT CASE
+                   WHEN b.status = 'ACTIVE'
+                    AND u.is_active = 1
+                    AND (b.badge_type = 'PERMANENT' OR datetime(b.valid_until) > datetime('now'))
+                   THEN b.id
+                 END) AS active_badges
+          FROM datacenters d
+          LEFT JOIN halls h ON h.datacenter_id = d.id
+          LEFT JOIN server_rooms sr ON sr.hall_id = h.id
+          LEFT JOIN badge_server_rooms bsr ON bsr.server_room_id = sr.id
+          LEFT JOIN badges b ON b.id = bsr.badge_id
+          LEFT JOIN users u ON u.id = b.user_id
+          GROUP BY d.id
+          ORDER BY d.code
+        `)
+        .all();
+
+      const datacenterOccupancy = dcRows.map((dc) => {
+        const totalRooms = Number(dc.total_rooms ?? 0);
+        const assignedRooms = Number(dc.assigned_rooms ?? 0);
+        const freeRooms = Math.max(0, totalRooms - assignedRooms);
+        return {
+          id: dc.id,
+          code: dc.code,
+          name: dc.name,
+          city: dc.city,
+          total_rooms: totalRooms,
+          assigned_rooms: assignedRooms,
+          free_rooms: freeRooms,
+          occupancy_rate: totalRooms > 0 ? Math.round((assignedRooms / totalRooms) * 100) : 0,
+          active_badges: Number(dc.active_badges ?? 0),
+        };
+      });
+
+      return res.json({
+        generated_at: now.toISOString(),
+        totals: {
+          total_scans: totalScans,
+          granted_scans: grantedScans,
+          denied_scans: deniedScans,
+          grant_rate: grantRate,
+        },
+        daily_activity: dailyActivity,
+        top_denial_reasons: topDenialReasons,
+        suspicious_alerts: suspiciousAlerts,
+        expiring_badges: expiringBadges,
+        datacenter_occupancy: datacenterOccupancy,
+      });
     } catch (err) {
       return next(err);
     }

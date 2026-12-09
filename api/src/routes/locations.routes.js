@@ -1,7 +1,11 @@
 import express from 'express';
 import { getDb } from '../db/database.js';
 import { authenticateToken, authorizeRoles, ROLES } from '../middleware/auth.js';
-import { parsePositiveInt, handleSqliteError } from '../utils/badge.helpers.js';
+import {
+  parsePositiveInt,
+  handleSqliteError,
+  computeEffectiveBadgeStatus,
+} from '../utils/badge.helpers.js';
 
 export const datacentersRouter = express.Router();
 export const hallsRouter = express.Router();
@@ -408,7 +412,18 @@ const SERVER_ROOM_SELECT = `
   SELECT sr.*,
          h.name AS hall_name, h.code AS hall_code, h.floor AS hall_floor,
          d.id AS datacenter_id, d.name AS datacenter_name, d.code AS datacenter_code, d.city AS datacenter_city,
-         c.name AS company_name
+         c.name AS company_name,
+         (SELECT COUNT(*) FROM badge_server_rooms bsr WHERE bsr.server_room_id = sr.id) AS assigned_badge_count,
+         (SELECT COUNT(*)
+          FROM badge_server_rooms bsr
+          INNER JOIN badges b ON b.id = bsr.badge_id
+          INNER JOIN users u ON u.id = b.user_id
+          WHERE bsr.server_room_id = sr.id
+            AND u.is_active = 1
+            AND b.status = 'ACTIVE'
+            AND (b.valid_from IS NULL OR datetime(b.valid_from) <= datetime('now'))
+            AND (b.badge_type = 'PERMANENT' OR datetime(b.valid_until) > datetime('now'))
+         ) AS active_badge_count
   FROM server_rooms sr
   INNER JOIN halls h ON h.id = sr.hall_id
   INNER JOIN datacenters d ON d.id = h.datacenter_id
@@ -496,6 +511,71 @@ serverRoomsRouter.get(
       }
 
       return res.json({ server_room: room });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+serverRoomsRouter.get(
+  '/:id/badges',
+  authenticateToken,
+  authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN, ROLES.CLIENT),
+  (req, res, next) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: 'Ongeldig serverruimte-ID.' });
+      }
+
+      const db = getDb();
+      const room = db.prepare(`${SERVER_ROOM_SELECT} WHERE sr.id = ?`).get(id);
+      if (!room) {
+        return res.status(404).json({ error: 'Serverruimte niet gevonden.' });
+      }
+
+      if (req.user.role === ROLES.CLIENT && room.company_id !== req.user.company_id) {
+        return res.status(403).json({
+          error: 'Geen toegang tot serverruimtes van een ander bedrijf.',
+        });
+      }
+
+      const rows = db
+        .prepare(`
+          SELECT b.id AS badge_id, b.badge_code, b.badge_type, b.status,
+                 b.valid_from, b.valid_until,
+                 bsr.granted_at,
+                 u.id AS user_id, u.first_name, u.last_name, u.email, u.phone, u.is_active,
+                 c.name AS company_name
+          FROM badge_server_rooms bsr
+          INNER JOIN badges b ON b.id = bsr.badge_id
+          INNER JOIN users u ON u.id = b.user_id
+          LEFT JOIN companies c ON c.id = u.company_id
+          WHERE bsr.server_room_id = ?
+          ORDER BY u.last_name, u.first_name
+        `)
+        .all(id);
+
+      const now = new Date();
+      const badges = rows.map((row) => ({
+        badge_id: row.badge_id,
+        user_id: row.user_id,
+        badge_code: row.badge_code,
+        badge_type: row.badge_type,
+        status: row.status,
+        ...computeEffectiveBadgeStatus(row, now),
+        valid_from: row.valid_from,
+        valid_until: row.valid_until,
+        granted_at: row.granted_at,
+        first_name: row.first_name,
+        last_name: row.last_name,
+        email: row.email,
+        phone: row.phone,
+        is_active: row.is_active === 1,
+        company_name: row.company_name,
+      }));
+
+      return res.json({ server_room: room, badges });
     } catch (err) {
       return next(err);
     }
