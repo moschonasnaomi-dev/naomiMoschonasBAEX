@@ -765,4 +765,26 @@ test('Security hardening: headers, payload-limiet, pre-route SECURITY guard, tim
     body: { email: 'superadmin@datacenter.local', password: 'Password123!' },
   });
   assert.equal(otherOk.status, 200);
+
+  // 6. Productieconfiguratie (NODE_ENV=production) weigert zwakke/ontbrekende secrets bij opstart
+  const { resolveEnv } = await import('../config/env.js');
+  assert.throws(
+    () => resolveEnv({ NODE_ENV: 'production' }),
+    /JWT_SECRET/
+  );
+  assert.throws(
+    () =>
+      resolveEnv({
+        NODE_ENV: 'production',
+        JWT_SECRET: 'een-zeer-sterk-productie-jwt-geheim-van-minstens-32-tekens',
+        SCANNER_API_KEY: 'kort',
+      }),
+    /SCANNER_API_KEY/
+  );
+  const validProd = resolveEnv({
+    NODE_ENV: 'production',
+    JWT_SECRET: 'een-zeer-sterk-productie-jwt-geheim-van-minstens-32-tekens',
+    SCANNER_API_KEY: 'sterke-scanner-sleutel-2026',
+  });
+  assert.equal(validProd.isProduction, true);
 });
