@@ -15,6 +15,10 @@ import { loginRateLimiter } from '../middleware/rate-limit.js';
 
 const router = express.Router();
 
+// Dummy bcrypt-hash zodat ook een onbekend e-mailadres dezelfde rekentijd (~60ms) kost
+// en aanvallers via responstijden niet kunnen achterhalen of een account bestaat
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('dummy-timing-guard-datacenter-2026', 10);
+
 /**
  * POST /api/auth/login
  * Publiek endpoint, beschermd door `loginRateLimiter` (HTTP 429 bij te veel mislukte pogingen).
@@ -43,8 +47,9 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
       `)
       .get(normalizedEmail);
 
-    // Zelfde vage foutmelding bij onbekend e-mailadres en fout wachtwoord voorkomt user-enumeration
+    // Zelfde vage foutmelding én vergelijkbare bcrypt-rekentijd voorkomt user-enumeration (ook via timing)
     if (!user) {
+      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
       req.loginRateLimit?.recordFailure();
       return res.status(401).json({ error: 'Ongeldige inloggegevens.' });
     }
@@ -71,7 +76,7 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
         company_id: user.company_id,
       },
       env.jwtSecret,
-      { expiresIn: env.jwtExpiresIn }
+      { algorithm: 'HS256', expiresIn: env.jwtExpiresIn }
     );
 
     // Stuur nooit `password_hash` terug in de JSON-response

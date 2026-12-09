@@ -6,9 +6,20 @@
  *   met JWT Bearer-token of `x-scanner-api-key` kunnen worden getest (werkt 100% offline).
  */
 import express from 'express';
+import { env } from '../config/env.js';
 import { buildOpenApiSpec } from '../docs/openapi.js';
 
 const router = express.Router();
+
+// Schakel interactieve docs en OpenAPI-schema uit in productie om API-structuur en demo-hulpmiddelen niet publiek bloot te stellen
+router.use(['/openapi.json', '/docs'], (_req, res, next) => {
+  if (env.isProduction) {
+    return res.status(404).json({
+      error: 'API-documentatie is uitgeschakeld in productie.',
+    });
+  }
+  return next();
+});
 
 // GET /api/openapi.json — levert de actuele OpenAPI 3.0.3-specificatie als JSON
 router.get('/openapi.json', (req, res) => {
@@ -265,7 +276,7 @@ const RENDER_DOCS_HTML = `<!doctype html>
         </div>
         <div>
           <label for="scannerKey">x-scanner-api-key (voor POST /scanners/verify)</label>
-          <input id="scannerKey" class="mono" placeholder="Bijv. dev-scanner-key-2026" />
+          <input id="scannerKey" class="mono" placeholder="Vul geconfigureerde x-scanner-api-key in..." />
         </div>
       </div>
       <div id="authStatus" class="auth-status">Niet geautoriseerd — log in of vul een token in om beveiligde routes te testen.</div>
