@@ -92,8 +92,11 @@ const NAV_ITEMS: NavItem[] = [
     }
 
     .sidebar {
-      background: var(--sidebar-bg);
-      color: #f8fafc;
+      background:
+        radial-gradient(circle at 10% 0%, rgba(198, 15, 123, 0.28) 0%, transparent 42%),
+        radial-gradient(circle at 100% 95%, rgba(190, 233, 232, 0.16) 0%, transparent 45%),
+        linear-gradient(180deg, var(--space-indigo) 0%, #221d3b 100%);
+      color: #f8f7fc;
       display: flex;
       flex-direction: column;
       padding: 1.25rem;
@@ -101,6 +104,7 @@ const NAV_ITEMS: NavItem[] = [
       top: 0;
       height: 100vh;
       overflow-y: auto;
+      border-right: 1px solid rgba(250, 212, 216, 0.14);
     }
 
     .brand {
@@ -109,30 +113,35 @@ const NAV_ITEMS: NavItem[] = [
       gap: 0.75rem;
       padding-bottom: 1.25rem;
       margin-bottom: 1rem;
-      border-bottom: 1px solid #1e293b;
+      border-bottom: 1px solid rgba(190, 233, 232, 0.18);
     }
 
     .brand-badge {
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      background: var(--primary);
+      width: 42px;
+      height: 42px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, var(--hot-rose) 0%, #9b1b6f 70%, var(--space-indigo) 100%);
+      border: 1px solid rgba(250, 212, 216, 0.45);
+      box-shadow: 0 6px 16px rgba(198, 15, 123, 0.35);
       display: flex;
       align-items: center;
       justify-content: center;
       font-weight: 800;
       font-size: 0.95rem;
       letter-spacing: 0.04em;
+      color: #ffffff;
     }
 
     .brand-title {
       font-weight: 700;
       font-size: 1rem;
+      color: #ffffff;
     }
 
     .brand-sub {
       font-size: 0.78rem;
-      color: #94a3b8;
+      color: var(--petal-frost);
+      opacity: 0.9;
     }
 
     .nav-list {
@@ -144,29 +153,35 @@ const NAV_ITEMS: NavItem[] = [
 
     .nav-link {
       display: block;
-      padding: 0.65rem 0.9rem;
-      border-radius: 8px;
-      color: #cbd5e1;
+      padding: 0.68rem 0.95rem;
+      border-radius: 9px;
+      color: #d6dae8;
       text-decoration: none;
       font-size: 0.92rem;
       font-weight: 500;
-      transition: background-color 0.15s ease, color 0.15s ease;
+      transition:
+        background 0.16s ease,
+        color 0.16s ease,
+        transform 0.14s ease,
+        box-shadow 0.16s ease;
     }
 
     .nav-link:hover {
       background: var(--sidebar-hover);
       color: #ffffff;
+      transform: translateX(2px);
     }
 
     .nav-link.active {
-      background: var(--sidebar-active);
+      background: var(--gradient-primary);
       color: #ffffff;
       font-weight: 600;
+      box-shadow: 0 6px 16px rgba(198, 15, 123, 0.32);
     }
 
     .sidebar-footer {
       padding-top: 1rem;
-      border-top: 1px solid #1e293b;
+      border-top: 1px solid rgba(190, 233, 232, 0.18);
       display: flex;
       flex-direction: column;
       gap: 0.75rem;
@@ -175,6 +190,7 @@ const NAV_ITEMS: NavItem[] = [
     .user-name {
       font-weight: 600;
       font-size: 0.92rem;
+      color: #ffffff;
     }
 
     .user-meta {
@@ -183,34 +199,42 @@ const NAV_ITEMS: NavItem[] = [
 
     .role-pill {
       display: inline-block;
-      padding: 0.15rem 0.55rem;
+      padding: 0.18rem 0.6rem;
       border-radius: 999px;
-      background: #1e293b;
-      color: #93c5fd;
+      background: rgba(190, 233, 232, 0.16);
+      border: 1px solid rgba(190, 233, 232, 0.4);
+      color: var(--frozen-water);
       font-size: 0.72rem;
       font-weight: 700;
       letter-spacing: 0.04em;
     }
 
     .user-company {
-      margin-top: 0.25rem;
+      margin-top: 0.28rem;
       font-size: 0.8rem;
-      color: #94a3b8;
+      color: var(--petal-frost);
+      opacity: 0.85;
     }
 
     .btn-logout {
       width: 100%;
-      padding: 0.55rem;
-      border-radius: 8px;
-      border: 1px solid #334155;
-      background: transparent;
-      color: #f8fafc;
+      padding: 0.58rem;
+      border-radius: 9px;
+      border: 1px solid rgba(250, 212, 216, 0.32);
+      background: rgba(250, 212, 216, 0.08);
+      color: var(--petal-frost);
       font-weight: 600;
       cursor: pointer;
+      transition:
+        background-color 0.16s ease,
+        border-color 0.16s ease,
+        color 0.16s ease;
     }
 
     .btn-logout:hover {
-      background: #1e293b;
+      background: rgba(198, 15, 123, 0.28);
+      border-color: var(--hot-rose);
+      color: #ffffff;
     }
 
     .main-content {
