@@ -1,3 +1,14 @@
+/**
+ * Centrale configuratie van de Express REST API.
+ *
+ * Volgorde van de middleware-pipeline (bewust gekozen):
+ * 1. Security headers & verbergen van `X-Powered-By` (hardening tegen fingerprinting/clickjacking)
+ * 2. CORS (staat alleen de geconfigureerde frontend-origin toe)
+ * 3. JSON body parser met harde 100 KB limiet (bescherming tegen grote payload-aanvallen)
+ * 4. Centrale `SECURITY` read-only guard vóór alle routes (garandeert 403 op elke mutatie)
+ * 5. Domeinroutes (`/api/auth`, `/api/datacenters`, `/api/badgeowners`, `/api/scanners`, ...)
+ * 6. 404-fallback en centrale foutafhandeling (geeft altijd consistente JSON terug)
+ */
 import express from 'express';
 import cors from 'cors';
 import { env } from './config/env.js';
@@ -15,12 +26,18 @@ import scannersRoutes from './routes/scanners.routes.js';
 import { authenticateToken, ROLES } from './middleware/auth.js';
 
 const app = express();
+
+// HTTP-methodes die gegevens op de server wijzigen (niet-safe volgens HTTP/REST)
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-// Verberg framework-header
+// Verberg de standaard Express-header zodat aanvallers minder snel zien welk framework draait
 app.disable('x-powered-by');
 
-// Standaard security headers
+// Standaard security headers op elke API-response:
+// - nosniff: voorkomt dat browsers zelf een MIME-type gokken (MIME-sniffing)
+// - DENY: voorkomt clickjacking via <iframe>
+// - no-referrer: lekt geen URL-informatie via de Referer-header
+// - Permissions-Policy: schakelt onnodige browser-API's uit
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -29,15 +46,18 @@ app.use((_req, res, next) => {
   next();
 });
 
+// Cross-Origin Resource Sharing: staat de Angular-frontend (localhost:4200) toe om API-calls te doen
 app.use(
   cors({
     origin: env.corsOrigin,
     credentials: true,
   })
 );
+
+// Beperk JSON-request bodies tot 100 KB om misbruik/DoS met enorme payloads te voorkomen (geeft 413)
 app.use(express.json({ limit: '100kb' }));
 
-// Health check
+// Eenvoudige publieke health check om te verifiëren of de API bereikbaar is
 app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
@@ -45,19 +65,24 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Centrale read-only guard vóór alle routes:
-// blokkeert elke muterende HTTP-methode voor SECURITY met 403, ongeacht de route.
+/**
+ * Centrale read-only guard vóór alle routes (defense-in-depth):
+ * Blokkeert elke muterende HTTP-methode (POST/PUT/PATCH/DELETE) voor rol SECURITY met 403,
+ * nog voordat een route of 404-handler wordt bereikt. Zo kan SECURITY zelfs op nieuwe of
+ * onbestaande mutatie-endpoints nooit iets wijzigen en krijgt altijd netjes 403 Forbidden.
+ */
 app.use('/api', (req, res, next) => {
+  // Leesverzoeken (GET/HEAD/OPTIONS) worden niet tegengehouden
   if (!MUTATING_METHODS.has(req.method)) {
     return next();
   }
 
-  // Publieke login blijft altijd toegankelijk
+  // Publieke login blijft altijd toegankelijk (ook als er nog een oud token in de browser zit)
   if (req.path === '/auth/login') {
     return next();
   }
 
-  // Fysieke entry point scanners met API-key blijven buiten gebruikers-RBAC
+  // Fysieke entry point scanners authenticeren via x-scanner-api-key i.p.v. een gebruikers-JWT
   const scannerKey = req.headers['x-scanner-api-key'];
   if (
     req.path === '/scanners/verify' &&
@@ -67,10 +92,12 @@ app.use('/api', (req, res, next) => {
     return next();
   }
 
+  // Zonder Bearer-token laten we de eigenlijke route zelf 401 Unauthorized afhandelen
   if (!req.headers.authorization || !req.headers.authorization.startsWith('Bearer ')) {
     return next();
   }
 
+  // Verifieer het JWT-token en blokkeer direct als de ingelogde gebruiker de rol SECURITY heeft
   return authenticateToken(req, res, () => {
     if (req.user.role === ROLES.SECURITY) {
       return res.status(403).json({
@@ -82,7 +109,7 @@ app.use('/api', (req, res, next) => {
   });
 });
 
-// Routes
+// Koppeling van alle REST-resources onder de `/api`-prefix
 app.use('/api/auth', authRoutes);
 app.use('/api/datacenters', datacentersRouter);
 app.use('/api/halls', hallsRouter);
@@ -93,15 +120,16 @@ app.use('/api/badgeowners', badgeownersRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/scanners', scannersRoutes);
 
-// 404 handler
+// 404-handler voor onbekende routes of niet-ondersteunde HTTP-methodes
 app.use((req, res) => {
   res.status(404).json({
     error: `Route niet gevonden: ${req.method} ${req.originalUrl}`,
   });
 });
 
-// Centrale foutafhandeling
+// Centrale Express error-handler (4 parameters): vangt alle doorgestuurde fouten (`next(err)`) af
 app.use((err, _req, res, _next) => {
+  // Vertaal payload-limiet fouten van express.json() naar een duidelijke HTTP 413-melding
   if (err?.type === 'entity.too.large' || err?.status === 413) {
     return res.status(413).json({
       error: 'Request payload is te groot (maximaal 100 KB).',
@@ -109,6 +137,7 @@ app.use((err, _req, res, _next) => {
   }
 
   const status = err.status || 500;
+  // Log alleen echte serverfouten (5xx) in de console; 4xx-fouten zijn normale client-fouten
   if (status >= 500) {
     console.error('Onverwachte fout:', err);
   }
