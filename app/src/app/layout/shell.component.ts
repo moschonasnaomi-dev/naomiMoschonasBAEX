@@ -10,8 +10,8 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', route: '/dashboard', roles: ['SUPERADMIN', 'NOC_ADMIN'] },
-  { label: 'Locaties & Ruimtes', route: '/locations', roles: ['SUPERADMIN', 'NOC_ADMIN', 'CLIENT'] },
+  { label: 'Dashboard', route: '/dashboard', roles: ['SUPERADMIN'] },
+  { label: 'Locaties & Ruimtes', route: '/locations', roles: ['SUPERADMIN', 'CLIENT'] },
   { label: 'Companies', route: '/companies', roles: ['SUPERADMIN'] },
   { label: 'Gebruikers & Clients', route: '/users', roles: ['SUPERADMIN', 'NOC_ADMIN'] },
   {
@@ -22,7 +22,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     label: 'Entry Point Scanner',
     route: '/scanner',
-    roles: ['SUPERADMIN', 'NOC_ADMIN', 'SECURITY'],
+    roles: ['SUPERADMIN', 'SECURITY'],
   },
   {
     label: 'Mijn Profiel',
