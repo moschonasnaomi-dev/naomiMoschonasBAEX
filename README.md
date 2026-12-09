@@ -83,15 +83,21 @@ ontwikkeldefaults staan in `api/src/config/env.js`:
 
 | Variabele | Ontwikkeldefault | Betekenis |
 |---|---|---|
+| `NODE_ENV` | `development` | Omgeving (`production` vereist sterke, eigen secrets) |
 | `PORT` | `3000` | Backendpoort |
-| `JWT_SECRET` | `dev-datacenter-badge-secret-key-2026` | Geheim voor JWT-tokens |
+| `JWT_SECRET` | `dev-datacenter-badge-secret-key-2026` | Geheim voor JWT-tokens (min. 32 tekens in productie) |
 | `JWT_EXPIRES_IN` | `8h` | Geldigheidsduur van JWT-tokens |
 | `DB_PATH` | `./data/datacenter.sqlite` | Pad naar de SQLite-database, relatief aan `api/` |
 | `CORS_ORIGIN` | `http://localhost:4200` | Toegestane frontend-origin |
-| `SCANNER_API_KEY` | `dev-scanner-key-2026` | API-sleutel voor fysieke scannerverificatie |
+| `SCANNER_API_KEY` | `dev-scanner-key-2026` | API-sleutel voor fysieke scannerverificatie (min. 16 tekens in productie) |
+| `LOGIN_RATE_LIMIT_WINDOW_MS` | `900000` (15 min) | Tijdvenster voor login brute-force rate limiting |
+| `LOGIN_RATE_LIMIT_MAX` | `10` | Max. mislukte inlogpogingen per IP + e-mail binnen het venster |
 
-Gebruik voor een gedeployde omgeving eigen geheime waarden en wijzig alle
-ontwikkeldefaults.
+Bij `NODE_ENV=production` weigert de server automatisch op te starten (fail-fast)
+als `JWT_SECRET` of `SCANNER_API_KEY` ontbreekt, te kort is of nog op een
+ontwikkeldefault/placeholder staat. De rate limiter werkt in-memory voor lokale
+SQLite-deployments; in een multi-instance productieomgeving kan deze eenvoudig
+naar een gedeelde store zoals Redis worden verplaatst.
 
 ## API
 
