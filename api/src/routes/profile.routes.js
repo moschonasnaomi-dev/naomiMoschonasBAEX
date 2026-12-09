@@ -20,6 +20,11 @@ import {
   parseOptionalString,
   handleSqliteError,
 } from '../utils/badge.helpers.js';
+import {
+  recordAuditLog,
+  AUDIT_ACTIONS,
+  AUDIT_ENTITIES,
+} from '../utils/audit.helpers.js';
 
 const router = express.Router();
 
@@ -137,6 +142,19 @@ router.put(
           updated_at = datetime('now')
       WHERE id = ?
     `).run(firstName, lastName, email, phone, passwordHash, req.user.id);
+
+    const passwordChanged = Boolean(body.new_password !== undefined && body.new_password !== '');
+    recordAuditLog(db, {
+      actor: { ...req.user, email },
+      action: AUDIT_ACTIONS.UPDATE_PROFILE,
+      entityType: AUDIT_ENTITIES.PROFILE,
+      entityId: req.user.id,
+      entityLabel: email,
+      summary: passwordChanged
+        ? `Eigen profielgegevens en wachtwoord bijgewerkt door ${firstName} ${lastName}.`
+        : `Eigen profielgegevens bijgewerkt door ${firstName} ${lastName}.`,
+      metadata: { password_changed: passwordChanged },
+    });
 
     if (req.user.role === ROLES.BADGEOWNER) {
       const profile = getBadgeOwnerById(db, req.user.id);

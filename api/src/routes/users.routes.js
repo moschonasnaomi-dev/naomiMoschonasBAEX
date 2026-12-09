@@ -19,6 +19,11 @@ import {
   parseOptionalString,
   handleSqliteError,
 } from '../utils/badge.helpers.js';
+import {
+  recordAuditLog,
+  AUDIT_ACTIONS,
+  AUDIT_ENTITIES,
+} from '../utils/audit.helpers.js';
 
 const router = express.Router();
 
@@ -241,6 +246,15 @@ router.post(
         .prepare(`${USER_SELECT} WHERE u.id = ?`)
         .get(Number(result.lastInsertRowid));
 
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.CREATE,
+        entityType: AUDIT_ENTITIES.USER,
+        entityId: created.id,
+        entityLabel: created.email,
+        summary: `${created.role}-account ${created.first_name} ${created.last_name} (${created.email}) aangemaakt.`,
+        metadata: { role: created.role, company_id: created.company_id },
+      });
       return res.status(201).json({ user: formatUser(created) });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -389,6 +403,15 @@ router.put(
       );
 
       const updated = db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(id);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.UPDATE,
+        entityType: AUDIT_ENTITIES.USER,
+        entityId: updated.id,
+        entityLabel: updated.email,
+        summary: `Gebruiker ${updated.first_name} ${updated.last_name} (${updated.role}) bijgewerkt.`,
+        metadata: { role: updated.role, is_active: updated.is_active === 1 },
+      });
       return res.json({ user: formatUser(updated) });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -413,7 +436,9 @@ router.delete(
       }
 
       const db = getDb();
-      const existing = db.prepare('SELECT id, role FROM users WHERE id = ?').get(id);
+      const existing = db
+        .prepare('SELECT id, email, role, first_name, last_name FROM users WHERE id = ?')
+        .get(id);
       if (!existing) {
         return res.status(404).json({ error: 'Gebruiker niet gevonden.' });
       }
@@ -425,6 +450,15 @@ router.delete(
       }
 
       db.prepare('DELETE FROM users WHERE id = ?').run(id);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.DELETE,
+        entityType: AUDIT_ENTITIES.USER,
+        entityId: existing.id,
+        entityLabel: existing.email,
+        summary: `${existing.role}-account ${existing.first_name} ${existing.last_name} (${existing.email}) verwijderd.`,
+        metadata: { role: existing.role },
+      });
       return res.json({ message: 'Gebruiker verwijderd.' });
     } catch (err) {
       return handleSqliteError(err, res, next);

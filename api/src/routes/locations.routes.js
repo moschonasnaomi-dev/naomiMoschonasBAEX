@@ -20,6 +20,11 @@ import {
   handleSqliteError,
   computeEffectiveBadgeStatus,
 } from '../utils/badge.helpers.js';
+import {
+  recordAuditLog,
+  AUDIT_ACTIONS,
+  AUDIT_ENTITIES,
+} from '../utils/audit.helpers.js';
 
 export const datacentersRouter = express.Router();
 export const hallsRouter = express.Router();
@@ -112,6 +117,14 @@ datacentersRouter.post(
         .prepare('SELECT * FROM datacenters WHERE id = ?')
         .get(Number(result.lastInsertRowid));
 
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.CREATE,
+        entityType: AUDIT_ENTITIES.DATACENTER,
+        entityId: created.id,
+        entityLabel: created.code,
+        summary: `Datacenter ${created.name} (${created.code}) aangemaakt in ${created.city}.`,
+      });
       return res.status(201).json({ datacenter: created });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -162,6 +175,14 @@ datacentersRouter.put(
       `).run(name, code, city, country, address, id);
 
       const updated = db.prepare('SELECT * FROM datacenters WHERE id = ?').get(id);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.UPDATE,
+        entityType: AUDIT_ENTITIES.DATACENTER,
+        entityId: updated.id,
+        entityLabel: updated.code,
+        summary: `Datacenter ${updated.name} (${updated.code}) bijgewerkt.`,
+      });
       return res.json({ datacenter: updated });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -181,10 +202,19 @@ datacentersRouter.delete(
       }
 
       const db = getDb();
-      const result = db.prepare('DELETE FROM datacenters WHERE id = ?').run(id);
-      if (result.changes === 0) {
+      const existing = db.prepare('SELECT id, code, name FROM datacenters WHERE id = ?').get(id);
+      if (!existing) {
         return res.status(404).json({ error: 'Datacenter niet gevonden.' });
       }
+      db.prepare('DELETE FROM datacenters WHERE id = ?').run(id);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.DELETE,
+        entityType: AUDIT_ENTITIES.DATACENTER,
+        entityId: existing.id,
+        entityLabel: existing.code,
+        summary: `Datacenter ${existing.name} (${existing.code}) verwijderd.`,
+      });
 
       return res.json({ message: 'Datacenter verwijderd.' });
     } catch (err) {
@@ -321,6 +351,14 @@ hallsRouter.post(
         `)
         .get(Number(result.lastInsertRowid));
 
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.CREATE,
+        entityType: AUDIT_ENTITIES.HALL,
+        entityId: created.id,
+        entityLabel: created.code,
+        summary: `Zaal ${created.name} (${created.code}) aangemaakt in ${created.datacenter_code}.`,
+      });
       return res.status(201).json({ hall: created });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -390,6 +428,14 @@ hallsRouter.put(
         `)
         .get(id);
 
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.UPDATE,
+        entityType: AUDIT_ENTITIES.HALL,
+        entityId: updated.id,
+        entityLabel: updated.code,
+        summary: `Zaal ${updated.name} (${updated.code}) bijgewerkt.`,
+      });
       return res.json({ hall: updated });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -409,10 +455,19 @@ hallsRouter.delete(
       }
 
       const db = getDb();
-      const result = db.prepare('DELETE FROM halls WHERE id = ?').run(id);
-      if (result.changes === 0) {
+      const existing = db.prepare('SELECT id, code, name FROM halls WHERE id = ?').get(id);
+      if (!existing) {
         return res.status(404).json({ error: 'Zaal niet gevonden.' });
       }
+      db.prepare('DELETE FROM halls WHERE id = ?').run(id);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.DELETE,
+        entityType: AUDIT_ENTITIES.HALL,
+        entityId: existing.id,
+        entityLabel: existing.code,
+        summary: `Zaal ${existing.name} (${existing.code}) verwijderd.`,
+      });
 
       return res.json({ message: 'Zaal verwijderd.' });
     } catch (err) {
@@ -654,6 +709,17 @@ serverRoomsRouter.post(
         .prepare(`${SERVER_ROOM_SELECT} WHERE sr.id = ?`)
         .get(Number(result.lastInsertRowid));
 
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.CREATE,
+        entityType: AUDIT_ENTITIES.SERVER_ROOM,
+        entityId: created.id,
+        entityLabel: created.code,
+        summary: created.company_name
+          ? `Serverruimte ${created.name} (${created.code}) aangemaakt en toegewezen aan ${created.company_name}.`
+          : `Vrije serverruimte ${created.name} (${created.code}) aangemaakt.`,
+        metadata: { company_id: created.company_id, company_name: created.company_name },
+      });
       return res.status(201).json({ server_room: created });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -755,6 +821,23 @@ serverRoomsRouter.put(
       }
 
       const updated = db.prepare(`${SERVER_ROOM_SELECT} WHERE sr.id = ?`).get(id);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.UPDATE,
+        entityType: AUDIT_ENTITIES.SERVER_ROOM,
+        entityId: updated.id,
+        entityLabel: updated.code,
+        summary:
+          companyId !== existing.company_id
+            ? updated.company_name
+              ? `Serverruimte ${updated.code} bijgewerkt en toegewezen aan ${updated.company_name}.`
+              : `Serverruimte ${updated.code} vrijgegeven (geen toegewezen bedrijf).`
+            : `Serverruimte ${updated.name} (${updated.code}) bijgewerkt.`,
+        metadata: {
+          previous_company_id: existing.company_id,
+          new_company_id: updated.company_id,
+        },
+      });
       return res.json({ server_room: updated });
     } catch (err) {
       return handleSqliteError(err, res, next);
@@ -774,10 +857,19 @@ serverRoomsRouter.delete(
       }
 
       const db = getDb();
-      const result = db.prepare('DELETE FROM server_rooms WHERE id = ?').run(id);
-      if (result.changes === 0) {
+      const existing = db.prepare('SELECT id, code, name FROM server_rooms WHERE id = ?').get(id);
+      if (!existing) {
         return res.status(404).json({ error: 'Serverruimte niet gevonden.' });
       }
+      db.prepare('DELETE FROM server_rooms WHERE id = ?').run(id);
+      recordAuditLog(db, {
+        actor: req.user,
+        action: AUDIT_ACTIONS.DELETE,
+        entityType: AUDIT_ENTITIES.SERVER_ROOM,
+        entityId: existing.id,
+        entityLabel: existing.code,
+        summary: `Serverruimte ${existing.name} (${existing.code}) verwijderd.`,
+      });
 
       return res.json({ message: 'Serverruimte verwijderd.' });
     } catch (err) {
