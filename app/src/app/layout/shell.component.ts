@@ -10,6 +10,7 @@
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { UserRole } from '../core/models';
+import { ApiService } from '../core/services/api.service';
 import { AuthService } from '../core/services/auth.service';
 import { ThemeService } from '../core/services/theme.service';
 
@@ -40,6 +41,11 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Toegangslogs',
     route: '/scanner',
     roles: ['SECURITY'],
+  },
+  {
+    label: 'Audit Trail',
+    route: '/audit',
+    roles: ['SUPERADMIN', 'SECURITY'],
   },
   {
     label: 'Mijn Profiel',
@@ -76,6 +82,18 @@ const NAV_ITEMS: NavItem[] = [
         </nav>
 
         <div class="sidebar-footer">
+          @if (auth.hasRole('SUPERADMIN')) {
+            <a
+              class="docs-link"
+              [href]="apiDocsUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open interactieve OpenAPI 3.0 API-documentatie in een nieuw tabblad"
+            >
+              <span>API Docs (OpenAPI)</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          }
           <button
             type="button"
             class="theme-toggle"
@@ -248,6 +266,30 @@ const NAV_ITEMS: NavItem[] = [
       border-color: rgba(190, 233, 232, 0.45);
     }
 
+    .docs-link {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.5rem 0.75rem;
+      border-radius: 10px;
+      border: 1px solid rgba(190, 233, 232, 0.22);
+      background: rgba(190, 233, 232, 0.06);
+      color: var(--frozen-water);
+      text-decoration: none;
+      font-size: 0.83rem;
+      font-weight: 600;
+      transition:
+        background-color 0.18s ease,
+        border-color 0.18s ease;
+    }
+
+    .docs-link:hover {
+      background: rgba(190, 233, 232, 0.15);
+      border-color: rgba(190, 233, 232, 0.45);
+      color: #ffffff;
+    }
+
     .theme-toggle-label {
       display: inline-flex;
       align-items: center;
@@ -368,8 +410,10 @@ const NAV_ITEMS: NavItem[] = [
   `,
 })
 export class ShellComponent {
+  private readonly api = inject(ApiService);
   readonly auth = inject(AuthService);
   readonly theme = inject(ThemeService);
+  readonly apiDocsUrl = `${this.api.baseUrl}/docs`;
 
   // Reactief menu: toont uitsluitend links waarvoor de ingelogde gebruiker rechten heeft
   readonly visibleNavItems = computed(() => {
