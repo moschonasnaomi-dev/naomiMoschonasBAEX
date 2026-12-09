@@ -22,6 +22,7 @@ const VALID_ACTIONS = new Set(Object.values(AUDIT_ACTIONS));
 const VALID_ENTITIES = new Set(Object.values(AUDIT_ENTITIES));
 const VALID_ACTOR_ROLES = new Set([...Object.values(ROLES), 'SYSTEM']);
 
+/** Parst een geheel getal >= 0 (gebruikt voor paginatie-`offset`), of `null` bij ongeldige invoer. */
 function parseNonNegativeInt(value) {
   const num = Number(value);
   return Number.isInteger(num) && num >= 0 ? num : null;
@@ -113,6 +114,10 @@ const AUDIT_SELECT = `
          u.first_name AS actor_first_name, u.last_name AS actor_last_name
 `;
 
+/**
+ * Vormt een database-rij uit `audit_logs` om naar het JSON-formaat van de API:
+ * parst `metadata_json` defensief terug naar een object en normaliseert `created_at` naar ISO UTC.
+ */
 function formatAuditRow(row) {
   let metadata = null;
   if (row.metadata_json) {
@@ -142,7 +147,7 @@ function formatAuditRow(row) {
   };
 }
 
-// GET /api/audit-logs
+// GET /api/audit-logs — gepagineerd overzicht (max. 200 per pagina) met server-side filters
 router.get(
   '/',
   authenticateToken,
@@ -201,7 +206,7 @@ router.get(
   }
 );
 
-// GET /api/audit-logs/export
+// GET /api/audit-logs/export — compliance CSV-export (max. 5000 rijen, zelfde filters als GET /)
 router.get(
   '/export',
   authenticateToken,
@@ -264,6 +269,7 @@ router.get(
         );
       }
 
+      // UTF-8 BOM (`\uFEFF`) zodat Microsoft Excel accenten en kolommen direct correct opent
       const dateStamp = new Date().toISOString().slice(0, 10);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader(

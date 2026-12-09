@@ -121,7 +121,9 @@ app.use('/api/users', usersRoutes);
 app.use('/api/badgeowners', badgeownersRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/scanners', scannersRoutes);
+// Append-only Admin Audit Trail (alleen GET / en GET /export voor SUPERADMIN & SECURITY)
 app.use('/api/audit-logs', auditRoutes);
+// Publieke OpenAPI 3.0.3-specificatie (/api/openapi.json) en interactieve docs (/api/docs)
 app.use('/api', docsRoutes);
 
 // 404-handler voor onbekende routes of niet-ondersteunde HTTP-methodes

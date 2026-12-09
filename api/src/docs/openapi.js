@@ -5,6 +5,7 @@
  * Swagger Editor) en vormt de bron voor de interactieve explorer op `GET /api/docs`.
  */
 
+/** Hulpfunctie om herhaalde JSON-content definities in OpenAPI compact te houden. */
 const jsonContent = (schema, example) => ({
   'application/json': {
     schema,
@@ -12,11 +13,13 @@ const jsonContent = (schema, example) => ({
   },
 });
 
+/** Standaard foutresponse die verwijst naar het gedeelde `ErrorResponse`-schema (`{ error }`). */
 const errorResponse = (description) => ({
   description,
   content: jsonContent({ $ref: '#/components/schemas/ErrorResponse' }),
 });
 
+/** Herbruikbare path-parameterdefinitie voor positieve numerieke IDs (`/:id`). */
 const idParam = (description = 'Numerieke resource-ID') => ({
   name: 'id',
   in: 'path',
@@ -25,8 +28,14 @@ const idParam = (description = 'Numerieke resource-ID') => ({
   schema: { type: 'integer', minimum: 1, example: 1 },
 });
 
+// Standaard security-vereiste voor endpoints die uitsluitend een JWT Bearer-token accepteren
 const bearerOnly = [{ bearerAuth: [] }];
 
+/**
+ * Genereert het volledige OpenAPI 3.0.3-document als JS-object.
+ * `serverUrl` wordt dynamisch op basis van de inkomende request-host meegegeven zodat
+ * de "Try it out"-knop op elke poort of omgeving werkt.
+ */
 export function buildOpenApiSpec(serverUrl = '/api') {
   return {
     openapi: '3.0.3',
