@@ -76,8 +76,30 @@ export interface ServerRoom {
   datacenter_code?: string;
   datacenter_city?: string;
   company_name?: string | null;
+  assigned_badge_count?: number;
+  active_badge_count?: number;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface ServerRoomBadgeAccess {
+  badge_id: number;
+  user_id: number;
+  badge_code: string;
+  badge_type: BadgeType;
+  status: BadgeStatus;
+  effective_status: EffectiveBadgeStatus;
+  is_expired: boolean;
+  is_not_yet_valid: boolean;
+  valid_from: string;
+  valid_until: string | null;
+  granted_at: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string | null;
+  is_active: boolean;
+  company_name: string | null;
 }
 
 export interface BadgeInfo {
@@ -164,4 +186,90 @@ export interface AccessLog {
   owner_first_name: string | null;
   owner_last_name: string | null;
   company_name: string | null;
+}
+
+export interface AccessLogsPage {
+  logs: AccessLog[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AccessLogFilters {
+  limit?: number;
+  offset?: number;
+  granted?: 'true' | 'false' | '';
+  badge_code?: string;
+  server_room_id?: number | null;
+  search?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface DailyScanStat {
+  date: string;
+  label: string;
+  granted: number;
+  denied: number;
+  total: number;
+}
+
+export interface DenialReasonStat {
+  reason: string;
+  count: number;
+}
+
+export interface SuspiciousAlert {
+  badge_code: string;
+  denied_count: number;
+  last_attempt_at: string | null;
+  last_reason: string;
+  last_room_code: string | null;
+  badge_id: number | null;
+  badgeowner_id: number | null;
+  owner_name: string | null;
+  company_name: string | null;
+  badge_status: BadgeStatus | null;
+  effective_status: EffectiveBadgeStatus | null;
+  can_revoke: boolean;
+}
+
+export interface ExpiringBadge {
+  badgeowner_id: number;
+  first_name: string;
+  last_name: string;
+  email: string;
+  company_name: string | null;
+  badge_id: number;
+  badge_code: string;
+  valid_until: string;
+  hours_remaining: number;
+  days_remaining: number;
+}
+
+export interface DatacenterOccupancy {
+  id: number;
+  code: string;
+  name: string;
+  city: string;
+  total_rooms: number;
+  assigned_rooms: number;
+  free_rooms: number;
+  occupancy_rate: number;
+  active_badges: number;
+}
+
+export interface ScannerAnalytics {
+  generated_at: string;
+  totals: {
+    total_scans: number;
+    granted_scans: number;
+    denied_scans: number;
+    grant_rate: number;
+  };
+  daily_activity: DailyScanStat[];
+  top_denial_reasons: DenialReasonStat[];
+  suspicious_alerts: SuspiciousAlert[];
+  expiring_badges: ExpiringBadge[];
+  datacenter_occupancy: DatacenterOccupancy[];
 }
