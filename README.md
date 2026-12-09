@@ -268,15 +268,9 @@ Angular CLI-documentatie de [Angular CLI-handleiding](https://angular.dev/tools/
 
 ### Drie belangrijkste prompts
 
-1. "NOC Admin heeft te ruime rechten (ruimer dan enkel clients & badgeowners
-   beheren)" — gebruikt om de backend- en frontend-autorisatie voor
-   `NOC_ADMIN` te beperken.
-2. "Security is niet 100% strikt read-only (niet elke
-   POST/PUT/PATCH/DELETE geeft 403)" — gebruikt om mutaties, profielbewerking en
-   scannerverificatie voor `SECURITY` te blokkeren.
-3. "README.md in de root ontbreekt volledig" met de vereisten voor setup,
-   seedaccounts, endpointtabel en AI-logboek — gebruikt als opdracht voor deze
-   documentatie.
+1. **Architectuur- en startprompt (basis van de fullstack-applicatie):** *"Je helpt mij met het bouwen van een fullstack-applicatie voor het beheer van toegangsbadges in een datacenter"* met expliciete eisen voor Node.js/Express + SQLite, Angular 22 zonder RxJS (wel native `fetch()` + `async/await` en Angular Signals), harde JWT/RBAC-beveiliging op de backend, de 5 rollen, bedrijfsregels, het entry point scanner-endpoint (`POST /api/scanners/verify`) en een gefaseerde opbouw.
+2. **Strenge fullstack examen-auditprompt (tweemaal uitgevoerd):** *"Voer een volledige en strenge audit uit op mijn hele project (zowel backend, frontend als `README.md`) om te controleren of alles exact voldoet aan mijn examenopdracht en technische eisen. Pas nog niets aan, maar geef mij eerst een duidelijk overzicht met ✅/❌ en een geprioriteerde actielijst."* — gebruikt om kritieke fouten op te sporen en gericht op te lossen (te ruime `NOC_ADMIN`-rechten, 100% strikt read-only `SECURITY` met `403`, ontbrekende `README.md` en de `NOC_ADMIN` redirect-loop).
+3. **Backend Security Hardening-prompt:** *"Voer backend security hardening door: rate limiting op `POST /api/auth/login` (`429`), security headers & 100 KB payload-limiet, `crypto.timingSafeEqual` voor `x-scanner-api-key`, centrale `SECURITY` read-only middleware vóór alle routes, en `valid_from` & `is_active` in het Badgeowner-formulier."* — gebruikt om de API op productieniveau te beveiligen en volledig af te dekken met geautomatiseerde tests.
 
 ### Eigen verbeteringen en aanpassingen op AI-code
 
