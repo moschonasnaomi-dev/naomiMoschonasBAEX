@@ -191,6 +191,27 @@ test('SECURITY heeft uitsluitend read-only toegang tot badgeowners en logs', asy
   const logsRes = await api('/api/scanners/logs', { token: tokens.security });
   assert.equal(logsRes.status, 200);
 
+  const profileUpdateAttempt = await api('/api/profile', {
+    method: 'PUT',
+    token: tokens.security,
+    body: { first_name: 'Changed' },
+  });
+  assert.equal(profileUpdateAttempt.status, 403);
+
+  const scannerVerifyAttempt = await api('/api/scanners/verify', {
+    method: 'POST',
+    token: tokens.security,
+    body: { badge_code: 'BDG-CC-1001', server_room_code: 'AMS1-HA-SR01' },
+  });
+  assert.equal(scannerVerifyAttempt.status, 403);
+
+  const patchAttempt = await api('/api/badgeowners/1', {
+    method: 'PATCH',
+    token: tokens.security,
+    body: { first_name: 'Changed' },
+  });
+  assert.equal(patchAttempt.status, 403);
+
   // Geblokkeerd op mutaties en andere resources
   const createAttempt = await api('/api/badgeowners', {
     method: 'POST',
