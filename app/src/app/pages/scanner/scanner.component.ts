@@ -214,14 +214,26 @@ import { triggerCsvDownload } from '../../core/utils/csv.util';
 
       <form class="log-filter-grid" (ngSubmit)="applyFilters()">
         <div class="form-group">
-          <label for="logSearch">Zoeken (badge, naam, bedrijf, ruimte, reden)</label>
+          <label for="logSearch">Zoeken (naam, bedrijf, reden)</label>
           <input
             id="logSearch"
             name="logSearch"
             class="form-control"
-            placeholder="Bijv. BDG-CC, verlopen, CloudCore..."
+            placeholder="Bijv. verlopen, CloudCore..."
             [ngModel]="filterSearch()"
             (ngModelChange)="filterSearch.set($event)"
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="logBadgeCode">Badge-code</label>
+          <input
+            id="logBadgeCode"
+            name="logBadgeCode"
+            class="form-control mono"
+            placeholder="Bijv. BDG-CC-1001"
+            [ngModel]="filterBadgeCode()"
+            (ngModelChange)="filterBadgeCode.set($event)"
           />
         </div>
 
@@ -533,6 +545,7 @@ export class ScannerComponent implements OnInit {
 
   // Filters & paginatie
   readonly filterSearch = signal('');
+  readonly filterBadgeCode = signal('');
   readonly filterGranted = signal<'' | 'true' | 'false'>('');
   readonly filterRoomId = signal('');
   readonly filterFrom = signal('');
@@ -549,6 +562,7 @@ export class ScannerComponent implements OnInit {
     () =>
       Boolean(
         this.filterSearch().trim() ||
+          this.filterBadgeCode().trim() ||
           this.filterGranted() ||
           this.filterRoomId() ||
           this.filterFrom() ||
@@ -578,6 +592,7 @@ export class ScannerComponent implements OnInit {
       limit: this.pageSize(),
       offset: (this.currentPage() - 1) * this.pageSize(),
       granted: this.filterGranted(),
+      badge_code: this.filterBadgeCode().trim() || undefined,
       server_room_id: this.filterRoomId() ? Number(this.filterRoomId()) : null,
       search: this.filterSearch().trim() || undefined,
       from: this.filterFrom() || undefined,
@@ -615,6 +630,7 @@ export class ScannerComponent implements OnInit {
 
   async resetFilters(): Promise<void> {
     this.filterSearch.set('');
+    this.filterBadgeCode.set('');
     this.filterGranted.set('');
     this.filterRoomId.set('');
     this.filterFrom.set('');
