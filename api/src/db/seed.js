@@ -1,14 +1,30 @@
+/**
+ * Database seed-script (`npm run db:seed`).
+ *
+ * Maakt de database volledig leeg en vult deze met realistische demonstratie- en testdata:
+ * - 2 bedrijven (CloudCore NV en FinSecure BV) om multi-tenant isolatie te demonstreren
+ * - 2 datacenters, 4 zalen en 7 serverruimtes (inclusief 1 vrije cage)
+ * - Alle 5 gebruikersrollen (SUPERADMIN, NOC_ADMIN, SECURITY, CLIENT, BADGEOWNER)
+ * - Diverse badgestatussen (PERMANENT, TEMPORARY bijna verlopen, TEMPORARY verlopen, REVOKED)
+ * - 7 dagen aan toegangslogs inclusief verdachte weigeringspatronen voor het dashboard
+ *
+ * Relatieve datums (`daysFromNowIso` / `hoursFromNowIso`) zorgen ervoor dat de verloop-radar
+ * en 24-uurs alerts altijd actueel blijven, ongeacht op welke datum het script wordt gedraaid.
+ */
 import bcrypt from 'bcryptjs';
 import { initializeDatabase, closeDatabase } from './database.js';
 import { env } from '../config/env.js';
 
+// Uitsluitend voor lokale ontwikkeling en demo's
 const DEFAULT_PASSWORD = 'Password123!';
 
+/** Berekent een ISO-timestamp X dagen vanaf nu (negatief = in het verleden). */
 function daysFromNowIso(days) {
   const date = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
   return date.toISOString();
 }
 
+/** Berekent een ISO-timestamp X uur vanaf nu (voor realistische 7-daagse en 24-uurs logs). */
 function hoursFromNowIso(hours) {
   const date = new Date(Date.now() + hours * 60 * 60 * 1000);
   return date.toISOString();
@@ -16,8 +32,10 @@ function hoursFromNowIso(hours) {
 
 function seed() {
   const db = initializeDatabase();
+  // Eén bcrypt-hash hergebruiken voor alle demo-accounts houdt het seeden snel (cost factor 10)
   const passwordHash = bcrypt.hashSync(DEFAULT_PASSWORD, 10);
 
+  // Schakel foreign keys tijdelijk uit om alle tabellen en autoincrement-tellers schoon te resetten
   db.exec('PRAGMA foreign_keys = OFF;');
   db.exec(`
     DELETE FROM access_logs;

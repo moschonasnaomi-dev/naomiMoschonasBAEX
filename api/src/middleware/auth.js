@@ -1,8 +1,23 @@
+/**
+ * Authenticatie- en autorisatie-middleware (JWT + RBAC + fysieke scanner API-key).
+ *
+ * Belangrijkste beveiligingsprincipes:
+ * - Authenticatie (401): verifieert wie de gebruiker is via een signed JWT Bearer-token
+ *   én controleert bij elk request in de database of de gebruiker nog bestaat en actief is
+ *   (zodat gedeactiveerde accounts direct worden geblokkeerd zonder te wachten op token-verloop).
+ * - Autorisatie / RBAC (403): controleert via `authorizeRoles(...)` of de rol van de
+ *   ingelogde gebruiker toegang heeft tot de opgevraagde route.
+ * - Constant-time vergelijking (`crypto.timingSafeEqual`) voor de fysieke scanner API-sleutel
+ *   om timing-attacks te voorkomen.
+ */
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { getDb } from '../db/database.js';
 
+/**
+ * Vergelijkt twee geheime strings in constante tijd (bescherming tegen timing-attacks).
+ */
 function timingSafeSecretEqual(provided, expected) {
   if (typeof provided !== 'string' || typeof expected !== 'string') {
     return false;
@@ -13,6 +28,9 @@ function timingSafeSecretEqual(provided, expected) {
   return crypto.timingSafeEqual(providedDigest, expectedDigest);
 }
 
+/**
+ * Centrale lijst van alle 5 RBAC-rollen in het systeem (bevroren tegen onbedoelde wijzigingen).
+ */
 export const ROLES = Object.freeze({
   SUPERADMIN: 'SUPERADMIN',
   NOC_ADMIN: 'NOC_ADMIN',
@@ -21,6 +39,12 @@ export const ROLES = Object.freeze({
   BADGEOWNER: 'BADGEOWNER',
 });
 
+/**
+ * Express-middleware die het JWT uit de `Authorization: Bearer <token>` header verifieert
+ * en de actuele gebruikersgegevens uit de database op `req.user` plaatst.
+ * - Geeft 401 Unauthorized bij ontbrekend, ongeldig of verlopen token.
+ * - Geeft 403 Forbidden als het account inmiddels is gedeactiveerd.
+ */
 export function authenticateToken(req, res, next) {
   const authHeader = req.headers.authorization;
 
@@ -30,6 +54,7 @@ export function authenticateToken(req, res, next) {
     });
   }
 
+  // Strip het voorvoegsel "Bearer " (7 tekens) om het kale JWT over te houden
   const token = authHeader.slice(7).trim();
 
   if (!token) {
@@ -39,6 +64,7 @@ export function authenticateToken(req, res, next) {
   }
 
   try {
+    // Controleert handtekening met env.jwtSecret én vervaldatum (`exp`)
     const payload = jwt.verify(token, env.jwtSecret);
     const userId = Number(payload.sub);
 
@@ -46,6 +72,8 @@ export function authenticateToken(req, res, next) {
       return res.status(401).json({ error: 'Ongeldig token.' });
     }
 
+    // Haal altijd de meest recente rol, company_id en is_active-status uit de database
+    // zodat een rolwijziging of deactivatie onmiddellijk effect heeft
     const db = getDb();
     const user = db
       .prepare(`
@@ -85,6 +113,11 @@ export function authenticateToken(req, res, next) {
   }
 }
 
+/**
+ * Middleware-factory voor rolgebaseerde toegangscontrole (RBAC).
+ * Voorbeeld: `authorizeRoles(ROLES.SUPERADMIN, ROLES.NOC_ADMIN)`
+ * Moet altijd ná `authenticateToken` staan zodat `req.user` gevuld is.
+ */
 export function authorizeRoles(...allowedRoles) {
   return (req, res, next) => {
     if (!req.user) {
@@ -102,8 +135,10 @@ export function authorizeRoles(...allowedRoles) {
 }
 
 /**
- * Staat toegang toe voor fysieke entry point scanners via de header `x-scanner-api-key`
- * OF voor ingelogde gebruikers met een toegestane rol (bijv. voor de scanner-simulator).
+ * Hybride authenticatie voor het entry point scanner-endpoint (`POST /api/scanners/verify`):
+ * 1. Fysieke deurscanners sturen de header `x-scanner-api-key` mee (zonder gebruikersaccount).
+ * 2. Als die header ontbreekt, valt het endpoint terug op normale JWT-authenticatie + RBAC
+ *    zodat een ingelogde SUPERADMIN de scanner-simulator in de frontend kan gebruiken.
  */
 export function authenticateScannerOrRoles(...allowedRoles) {
   return (req, res, next) => {
@@ -116,6 +151,7 @@ export function authenticateScannerOrRoles(...allowedRoles) {
       return res.status(401).json({ error: 'Ongeldige scanner API-sleutel.' });
     }
 
+    // Geen scanner-API-key meegegeven -> controleer gebruikers-JWT en toegestane rollen
     return authenticateToken(req, res, () => {
       if (!allowedRoles.includes(req.user.role)) {
         return res.status(403).json({

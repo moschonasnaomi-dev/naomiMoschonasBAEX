@@ -1,3 +1,10 @@
+/**
+ * Authenticatie-routes (`/api/auth`).
+ *
+ * - `POST /api/auth/login`: verifieert e-mail + bcrypt-wachtwoord met brute-force rate limiting
+ *   en geeft een ondertekend JWT-token + gebruikersprofiel terug.
+ * - `GET /api/auth/me`: controleert het huidige JWT-token en geeft de actuele sessiegegevens terug.
+ */
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -8,7 +15,10 @@ import { loginRateLimiter } from '../middleware/rate-limit.js';
 
 const router = express.Router();
 
-// POST /api/auth/login
+/**
+ * POST /api/auth/login
+ * Publiek endpoint, beschermd door `loginRateLimiter` (HTTP 429 bij te veel mislukte pogingen).
+ */
 router.post('/login', loginRateLimiter, async (req, res, next) => {
   try {
     const { email, password } = req.body ?? {};
@@ -22,6 +32,7 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
     const normalizedEmail = email.trim().toLowerCase();
     const db = getDb();
 
+    // Zoek gebruiker hoofdletterongevoelig op e-mailadres
     const user = db
       .prepare(`
         SELECT u.id, u.email, u.password_hash, u.role, u.first_name, u.last_name,
@@ -32,6 +43,7 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
       `)
       .get(normalizedEmail);
 
+    // Zelfde vage foutmelding bij onbekend e-mailadres en fout wachtwoord voorkomt user-enumeration
     if (!user) {
       req.loginRateLimit?.recordFailure();
       return res.status(401).json({ error: 'Ongeldige inloggegevens.' });
@@ -48,8 +60,10 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
       return res.status(403).json({ error: 'Dit account is gedeactiveerd.' });
     }
 
+    // Geslaagde login -> wis eerdere mislukte pogingen uit de rate limiter
     req.loginRateLimit?.reset();
 
+    // Stel een stateless JWT op met minimale claims (subject = gebruikers-ID, rol en bedrijf)
     const token = jwt.sign(
       {
         sub: user.id,
@@ -60,6 +74,7 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
       { expiresIn: env.jwtExpiresIn }
     );
 
+    // Stuur nooit `password_hash` terug in de JSON-response
     return res.json({
       token,
       user: {
@@ -78,7 +93,10 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
   }
 });
 
-// GET /api/auth/me
+/**
+ * GET /api/auth/me
+ * Wordt door de frontend gebruikt bij het herladen van de pagina om het opgeslagen JWT te valideren.
+ */
 router.get('/me', authenticateToken, (req, res) => {
   return res.json({ user: req.user });
 });
