@@ -143,6 +143,7 @@ serverruimtes van het eigen bedrijf lezen.
 |---|---|---:|---|
 | `GET /server-rooms` | Optionele queryparameters `company_id`, `hall_id`, `datacenter_id` | `200` | `400` ongeldige filter |
 | `GET /server-rooms/:id` | Padparameter `id` | `200` | `400` ongeldig ID; `403` client vraagt ruimte van ander bedrijf op; `404` niet gevonden |
+| `GET /server-rooms/:id/badges` | Padparameter `id` | `200` | `400` ongeldig ID; `403` client vraagt ruimte van ander bedrijf op; `404` niet gevonden |
 | `POST /server-rooms` | `hall_id`, `name`, `code` (verplicht); `company_id`, `description` (optioneel) | `201` | `400` ongeldige/ontbrekende velden; `404` hal/bedrijf niet gevonden; `409` conflict |
 | `PUT /server-rooms/:id` | Optioneel: `hall_id`, `company_id`, `name`, `code`, `description` | `200` | `400` ongeldige velden; `404` ruimte/hal/bedrijf niet gevonden; `409` conflict |
 | `DELETE /server-rooms/:id` | Padparameter `id`; geen body | `200` | `400` ongeldig ID; `404` niet gevonden; `409` afhankelijke gegevens |
@@ -208,7 +209,9 @@ persoonlijke profielgegevens wijzigen. `SECURITY` kan het profiel alleen lezen.
 | Methode en endpoint | Request body / parameters | Succes | Overige expliciete statussen |
 |---|---|---:|---|
 | `POST /scanners/verify` | `badge_code` en één van `server_room_id` of `server_room_code` | `200` toegang verleend of geweigerd na badgecontrole | `400` ongeldige/ontbrekende invoer; `401` ontbrekende/ongeldige authenticatie; `403` rol niet toegestaan; `404` serverruimte niet gevonden |
-| `GET /scanners/logs` | Optionele queryparameter `limit` (maximaal 200; default 50) | `200` | `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
+| `GET /scanners/logs` | Optionele queryparameters `limit` (max 200; default 50), `offset`, `granted`, `badge_code`, `server_room_id`, `search`, `from`, `to` | `200` | `400` ongeldige filter; `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
+| `GET /scanners/logs/export` | Zelfde filterparameters als `GET /scanners/logs`; retourneert `text/csv` | `200` | `400` ongeldige filter; `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
+| `GET /scanners/analytics` | Geen (geeft scan-totalen, 7-daagse trend, top weigeringsredenen, verdachte alerts, verloop-radar en bezetting) | `200` | `401` ongeldig/ontbrekend token; `403` rol niet toegestaan |
 
 Scannerverificatie accepteert een geldige `x-scanner-api-key` of een JWT van
 `SUPERADMIN`. Een beslissing over toegang (ook geweigerd) wordt als `200`
