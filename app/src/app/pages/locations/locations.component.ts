@@ -11,6 +11,7 @@ import {
 import { ApiError } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { DatacenterApiService } from '../../core/services/datacenter-api.service';
+import { UiFeedbackService } from '../../core/services/ui-feedback.service';
 
 type LocationTab = 'floorplan' | 'rooms' | 'halls' | 'datacenters';
 
@@ -55,9 +56,6 @@ interface FloorplanDatacenterGroup {
 
     @if (errorMessage()) {
       <div class="alert alert-error">{{ errorMessage() }}</div>
-    }
-    @if (successMessage()) {
-      <div class="alert alert-success">{{ successMessage() }}</div>
     }
 
     <div class="tabs">
@@ -962,6 +960,7 @@ interface FloorplanDatacenterGroup {
 })
 export class LocationsComponent implements OnInit {
   private readonly api = inject(DatacenterApiService);
+  private readonly ui = inject(UiFeedbackService);
   readonly auth = inject(AuthService);
 
   readonly isSuperadmin = computed(() => this.auth.role() === 'SUPERADMIN');
@@ -970,7 +969,6 @@ export class LocationsComponent implements OnInit {
   readonly activeTab = signal<LocationTab>('floorplan');
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
-  readonly successMessage = signal<string | null>(null);
 
   readonly datacenters = signal<Datacenter[]>([]);
   readonly halls = signal<Hall[]>([]);
@@ -1217,35 +1215,43 @@ export class LocationsComponent implements OnInit {
 
   async saveDatacenter(): Promise<void> {
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       const id = this.editingDcId();
       if (id) {
         await this.api.updateDatacenter(id, this.dcForm());
-        this.successMessage.set('Datacenter bijgewerkt.');
+        this.ui.success('Datacenter bijgewerkt.');
       } else {
         await this.api.createDatacenter(this.dcForm());
-        this.successMessage.set('Datacenter aangemaakt.');
+        this.ui.success('Datacenter aangemaakt.');
       }
       this.resetDcForm();
       await this.loadAll();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Opslaan mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Opslaan mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 
   async deleteDatacenter(dc: Datacenter): Promise<void> {
-    if (!confirm(`Datacenter "${dc.name}" en alle bijbehorende zalen/serverruimtes verwijderen?`)) {
+    const confirmed = await this.ui.confirm({
+      title: 'Datacenter verwijderen',
+      message: `Weet je zeker dat je datacenter "${dc.name}" (${dc.code}) en alle bijbehorende zalen en serverruimtes wilt verwijderen?`,
+      confirmText: 'Verwijderen',
+      variant: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       await this.api.deleteDatacenter(dc.id);
-      this.successMessage.set('Datacenter verwijderd.');
+      this.ui.success(`Datacenter "${dc.name}" verwijderd.`);
       await this.loadAll();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Verwijderen mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Verwijderen mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 
@@ -1271,37 +1277,45 @@ export class LocationsComponent implements OnInit {
 
   async saveHall(): Promise<void> {
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       const form = this.hallForm();
       const id = this.editingHallId();
       const payload = { ...form, floor: form.floor.trim() || null };
       if (id) {
         await this.api.updateHall(id, payload);
-        this.successMessage.set('Zaal bijgewerkt.');
+        this.ui.success('Zaal bijgewerkt.');
       } else {
         await this.api.createHall(payload);
-        this.successMessage.set('Zaal aangemaakt.');
+        this.ui.success('Zaal aangemaakt.');
       }
       this.resetHallForm();
       await this.loadAll();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Opslaan mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Opslaan mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 
   async deleteHall(hall: Hall): Promise<void> {
-    if (!confirm(`Zaal "${hall.name}" (${hall.code}) en onderliggende ruimtes verwijderen?`)) {
+    const confirmed = await this.ui.confirm({
+      title: 'Zaal verwijderen',
+      message: `Weet je zeker dat je zaal "${hall.name}" (${hall.code}) en alle onderliggende serverruimtes wilt verwijderen?`,
+      confirmText: 'Verwijderen',
+      variant: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       await this.api.deleteHall(hall.id);
-      this.successMessage.set('Zaal verwijderd.');
+      this.ui.success(`Zaal "${hall.name}" verwijderd.`);
       await this.loadAll();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Verwijderen mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Verwijderen mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 
@@ -1336,37 +1350,45 @@ export class LocationsComponent implements OnInit {
 
   async saveRoom(): Promise<void> {
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       const form = this.roomForm();
       const payload = { ...form, description: form.description.trim() || null };
       const id = this.editingRoomId();
       if (id) {
         await this.api.updateServerRoom(id, payload);
-        this.successMessage.set('Serverruimte bijgewerkt.');
+        this.ui.success('Serverruimte bijgewerkt.');
       } else {
         await this.api.createServerRoom(payload);
-        this.successMessage.set('Serverruimte aangemaakt.');
+        this.ui.success('Serverruimte aangemaakt.');
       }
       this.resetRoomForm();
       await this.loadAll();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Opslaan mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Opslaan mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 
   async deleteRoom(room: ServerRoom): Promise<void> {
-    if (!confirm(`Serverruimte "${room.code}" verwijderen?`)) {
+    const confirmed = await this.ui.confirm({
+      title: 'Serverruimte verwijderen',
+      message: `Weet je zeker dat je serverruimte "${room.code}" (${room.name}) wilt verwijderen?`,
+      confirmText: 'Verwijderen',
+      variant: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
     this.errorMessage.set(null);
-    this.successMessage.set(null);
     try {
       await this.api.deleteServerRoom(room.id);
-      this.successMessage.set('Serverruimte verwijderd.');
+      this.ui.success(`Serverruimte "${room.code}" verwijderd.`);
       await this.loadAll();
     } catch (err) {
-      this.errorMessage.set(err instanceof ApiError ? err.message : 'Verwijderen mislukt.');
+      const msg = err instanceof ApiError ? err.message : 'Verwijderen mislukt.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     }
   }
 }

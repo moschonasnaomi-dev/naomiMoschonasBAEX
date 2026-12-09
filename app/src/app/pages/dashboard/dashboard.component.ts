@@ -14,6 +14,7 @@ import {
 import { ApiError } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { DatacenterApiService } from '../../core/services/datacenter-api.service';
+import { UiFeedbackService } from '../../core/services/ui-feedback.service';
 
 @Component({
   selector: 'app-dashboard',
@@ -36,9 +37,6 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
 
     @if (errorMessage()) {
       <div class="alert alert-error">{{ errorMessage() }}</div>
-    }
-    @if (actionMessage()) {
-      <div class="alert alert-success">{{ actionMessage() }}</div>
     }
 
     <!-- KPI KAARTEN -->
@@ -744,13 +742,13 @@ import { DatacenterApiService } from '../../core/services/datacenter-api.service
 })
 export class DashboardComponent implements OnInit {
   private readonly api = inject(DatacenterApiService);
+  private readonly ui = inject(UiFeedbackService);
   readonly auth = inject(AuthService);
 
   readonly donutCircumference = 2 * Math.PI * 46;
 
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
-  readonly actionMessage = signal<string | null>(null);
   readonly busyActionId = signal<string | null>(null);
 
   readonly datacenters = signal<Datacenter[]>([]);
@@ -849,28 +847,27 @@ export class DashboardComponent implements OnInit {
 
   async quickRevokeBadge(alert: SuspiciousAlert): Promise<void> {
     if (!alert.badgeowner_id) return;
-    if (
-      !confirm(
-        `NOODSTOP: Badge ${alert.badge_code} (${alert.owner_name ?? 'onbekend'}) direct intrekken (REVOKED)?`
-      )
-    ) {
+    const confirmed = await this.ui.confirm({
+      title: 'Noodstop — Badge intrekken',
+      message: `Weet je zeker dat je badge ${alert.badge_code} (${alert.owner_name ?? 'onbekend'}) direct wilt intrekken (REVOKED)? De toegang wordt per direct geblokkeerd.`,
+      confirmText: 'Direct intrekken',
+      variant: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
 
     this.busyActionId.set(`revoke-${alert.badgeowner_id}`);
     this.errorMessage.set(null);
-    this.actionMessage.set(null);
 
     try {
       await this.api.updateBadgeOwner(alert.badgeowner_id, { status: 'REVOKED' });
-      this.actionMessage.set(
-        `Badge ${alert.badge_code} is per direct ingetrokken (REVOKED).`
-      );
+      this.ui.warning(`Badge ${alert.badge_code} is per direct ingetrokken (REVOKED).`);
       await this.loadDashboard();
     } catch (err) {
-      this.errorMessage.set(
-        err instanceof ApiError ? err.message : 'Kon badge niet intrekken.'
-      );
+      const msg = err instanceof ApiError ? err.message : 'Kon badge niet intrekken.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     } finally {
       this.busyActionId.set(null);
     }
@@ -879,7 +876,6 @@ export class DashboardComponent implements OnInit {
   async quickExtendBadge(item: ExpiringBadge): Promise<void> {
     this.busyActionId.set(`extend-${item.badgeowner_id}`);
     this.errorMessage.set(null);
-    this.actionMessage.set(null);
 
     try {
       const baseMs = Math.max(Date.now(), Date.parse(item.valid_until));
@@ -889,14 +885,14 @@ export class DashboardComponent implements OnInit {
         badge_type: 'TEMPORARY',
         valid_until: nextValidUntil,
       });
-      this.actionMessage.set(
+      this.ui.success(
         `Tijdelijke badge ${item.badge_code} (${item.first_name} ${item.last_name}) is met 30 dagen verlengd.`
       );
       await this.loadDashboard();
     } catch (err) {
-      this.errorMessage.set(
-        err instanceof ApiError ? err.message : 'Kon badge niet verlengen.'
-      );
+      const msg = err instanceof ApiError ? err.message : 'Kon badge niet verlengen.';
+      this.errorMessage.set(msg);
+      this.ui.error(msg);
     } finally {
       this.busyActionId.set(null);
     }
