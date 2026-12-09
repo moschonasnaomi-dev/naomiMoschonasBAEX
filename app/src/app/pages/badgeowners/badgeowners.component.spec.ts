@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BadgeOwner, ServerRoom } from '../../core/models';
 import { AuthService } from '../../core/services/auth.service';
 import { DatacenterApiService } from '../../core/services/datacenter-api.service';
+import { UiFeedbackService } from '../../core/services/ui-feedback.service';
 import { BadgeownersComponent } from './badgeowners.component';
 
 const MOCK_OWNERS: BadgeOwner[] = [
@@ -138,5 +139,31 @@ describe('BadgeownersComponent', () => {
     });
     expect(component.canManage()).toBe(true);
     expect(component.availableRoomsForForm().map((r) => r.code)).toEqual(['AMS1-HA-SR01']);
+  });
+
+  it('sluit geopende modals met Escape, behalve wanneer een bevestigingsmodal voorrang heeft', () => {
+    const ui = TestBed.inject(UiFeedbackService);
+
+    component.openCreateModal();
+    expect(component.formModalOpen()).toBe(true);
+
+    // Zolang een globale confirm-modal open staat, blijft de onderliggende modal open
+    void ui.confirm({ title: 'Test', message: 'Bevestig?' });
+    component.onEscapeKey();
+    expect(component.formModalOpen()).toBe(true);
+    ui.resolveConfirm(false);
+
+    // Zonder confirm-modal sluit Escape de open modal netjes af
+    component.onEscapeKey();
+    expect(component.formModalOpen()).toBe(false);
+
+    component.openRoomsModal(MOCK_OWNERS[0]);
+    expect(component.roomsModalOwner()).not.toBeNull();
+    component.onEscapeKey();
+    expect(component.roomsModalOwner()).toBeNull();
+
+    component.detailModalOwner.set(MOCK_OWNERS[0]);
+    component.onEscapeKey();
+    expect(component.detailModalOwner()).toBeNull();
   });
 });
